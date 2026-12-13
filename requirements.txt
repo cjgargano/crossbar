@@ -1,6 +1,7 @@
 # Yahoo Fantasy API (yfpy pins python-dotenv==1.1.1 and requests==2.32.5)
 yfpy==17.0.0
 python-dotenv==1.1.1
+requests==2.32.5  # NHL public API client; pinned to match yfpy
 
 # Data & dashboard (Phase 1)
 pandas>=2.2

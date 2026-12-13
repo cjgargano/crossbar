@@ -1,0 +1,242 @@
+"""Rolling player form: last 7/14/30 days vs. season, for skaters and goalies.
+
+For every player this builds per-game stats and fantasy points per game (FP/G)
+under the league's scoring in several windows, plus ice time and power-play share
+(a proxy for PP1 deployment) for skaters and share of team starts for goalies.
+
+``trend_L14 = L14_fp_pg - season_fp_pg`` reads as "how many more (or fewer) fantasy
+points per game than his season norm he has scored lately". ``proj_fp_pg`` blends
+the windows into one number for projections, leaning on the season average because
+short windows are noisy.
+"""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+import numpy as np
+import pandas as pd
+
+from src.core.nhl_client import NHLClient
+from src.puck.schedule import team_games
+from src.puck.scoring import LEAGUE_SCORING, LeagueScoring
+
+# Stats-API column -> CROSSBAR column, per skater report.
+SKATER_REPORTS: dict[str, dict[str, str]] = {
+    "summary": {
+        "skaterFullName": "name", "positionCode": "pos", "gamesPlayed": "GP",
+        "goals": "G", "assists": "A", "points": "P", "plusMinus": "PM",
+        "penaltyMinutes": "PIM", "ppPoints": "PPP", "shPoints": "SHP",
+        "shots": "SOG", "gameWinningGoals": "GWG", "timeOnIcePerGame": "toi_sec",
+    },
+    "realtime": {"hits": "HIT", "blockedShots": "BLK"},
+    "faceoffwins": {"totalFaceoffWins": "FW"},
+    "powerplay": {"ppTimeOnIcePerGame": "pp_toi_sec", "ppTimeOnIcePctPerGame": "pp_share"},
+}
+
+SKATER_STATS = ("G", "A", "P", "PM", "PIM", "PPP", "SHP", "SOG", "GWG", "HIT", "BLK", "FW")
+GOALIE_STATS = ("W", "GA", "SV", "SO")
+
+# Minimum games for a window's FP/G to count (small samples are noise).
+MIN_GP = {"season": 5, "L7": 2, "L14": 3, "L30": 5}
+
+# Weights for blending windows into proj_fp_pg. Missing windows (too few games) are
+# dropped and the remaining weights renormalised.
+BLEND_WEIGHTS = {"season": 0.5, "L30": 0.3, "L14": 0.2}
+
+
+# ---------------------------------------------------------------------- helpers
+
+def _window_starts(client: NHLClient, as_of: date, windows: tuple[int, ...]) -> tuple[dict[str, date], date]:
+    """Start date for each window label, and the shared end date (yesterday)."""
+    end = as_of - timedelta(days=1)  # completed games only
+    season_start, _ = client.season_dates(as_of)
+    starts = {"season": season_start}
+    for n in windows:
+        starts[f"L{n}"] = max(season_start, end - timedelta(days=n - 1))
+    return starts, end
+
+
+def _completed_team_games(client: NHLClient, start: date, end: date) -> pd.DataFrame:
+    """One row per team per completed regular-season game between ``start`` and ``end``."""
+    sched = client.schedule(start, end)
+    return team_games(sched[sched["state"].isin(["OFF", "FINAL"])])
+
+
+def _blend(out: pd.DataFrame, weights: dict[str, float] = BLEND_WEIGHTS) -> pd.Series:
+    """Weighted average of the available ``<label>_fp_pg`` columns, row by row."""
+    num = pd.Series(0.0, index=out.index)
+    den = pd.Series(0.0, index=out.index)
+    for label, w in weights.items():
+        col = f"{label}_fp_pg"
+        if col not in out:
+            continue
+        has = out[col].notna()
+        num = num + out[col].fillna(0.0) * w
+        den = den + has * w
+    return num / den.replace(0, np.nan)
+
+
+# ---------------------------------------------------------------------- skaters
+
+def skater_window(client: NHLClient, start: date, end: date) -> pd.DataFrame:
+    """Merged skater totals for a date range, indexed by player_id.
+
+    Includes name, pos, GP, every stat total, per-game rates (``<stat>_pg``),
+    TOI and PP TOI in minutes per game, and PP share (fraction of team PP time).
+    """
+    frames = []
+    for report, mapping in SKATER_REPORTS.items():
+        raw = client.stats_report("skater", report, start, end)
+        if raw.empty:
+            if report == "summary":
+                return pd.DataFrame()
+            continue
+        keep = {k: v for k, v in mapping.items() if k in raw.columns}
+        frames.append(raw.set_index("playerId")[list(keep)].rename(columns=keep))
+
+    df = frames[0].join(frames[1:], how="left") if len(frames) > 1 else frames[0]
+    df.index.name = "player_id"
+
+    for col in (*SKATER_STATS, "pp_toi_sec", "pp_share"):
+        if col not in df.columns:
+            df[col] = 0.0
+        df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0.0)
+
+    gp = df["GP"].replace(0, np.nan)
+    for c in SKATER_STATS:
+        df[f"{c}_pg"] = df[c] / gp
+    df["toi"] = df["toi_sec"] / 60.0
+    df["pp_toi"] = df["pp_toi_sec"] / 60.0
+    return df.drop(columns=["toi_sec", "pp_toi_sec"])
+
+
+def build_skater_form(
+    client: NHLClient,
+    as_of: date | None = None,
+    *,
+    windows: tuple[int, ...] = (7, 14, 30),
+    scoring: LeagueScoring = LEAGUE_SCORING,
+) -> pd.DataFrame:
+    """Season and rolling-window form for every skater who has played this season.
+
+    Args:
+        client: NHL API client.
+        as_of: Report date; windows end the day before (completed games). Defaults to today.
+        windows: Rolling window lengths in days.
+        scoring: League scoring used for fantasy points.
+
+    Returns:
+        Indexed by player_id with name, team (current), pos, and for each window label
+        (``season``, ``L7``, ...): ``<label>_GP``, ``<label>_toi``, ``<label>_pp_toi``,
+        ``<label>_pp_share``, ``<label>_<stat>_pg`` and ``<label>_fp_pg`` (blank when
+        the window has too few games). Also ``trend_L<n>`` (window FP/G minus season
+        FP/G), ``L14_missed`` (team games missed in the last 14 days: an injury or
+        scratch flag), ``pp_share_change`` (L14 minus season) and ``proj_fp_pg``.
+    """
+    as_of = as_of or date.today()
+    starts, end = _window_starts(client, as_of, windows)
+
+    season = skater_window(client, starts["season"], end)
+    if season.empty:
+        return pd.DataFrame()
+
+    roster = client.rosters().set_index("player_id")
+    out = season[["name", "pos"]].copy()
+    out["team"] = roster["team"].reindex(out.index)
+
+    rate_cols = ["GP", "toi", "pp_toi", "pp_share", *[f"{c}_pg" for c in SKATER_STATS]]
+    for label, start in starts.items():
+        w = season if label == "season" else skater_window(client, start, end)
+        w = w.reindex(out.index)
+        for col in rate_cols:
+            out[f"{label}_{col}"] = w[col]
+        out[f"{label}_GP"] = out[f"{label}_GP"].fillna(0).astype(int)
+        fp = scoring.skater_fp(w, suffix="_pg")
+        out[f"{label}_fp_pg"] = fp.where(out[f"{label}_GP"] >= MIN_GP.get(label, 1))
+
+    for n in windows:
+        out[f"trend_L{n}"] = out[f"L{n}_fp_pg"] - out["season_fp_pg"]
+
+    # Games the player's current team played in the last 14 days that he missed:
+    # a quick injury / scratch flag (the public API has no injury feed).
+    if "L14" in starts:
+        tg = _completed_team_games(client, starts["L14"], end)
+        missed = (out["team"].map(tg.groupby("team").size()) - out["L14_GP"]).clip(lower=0)
+        out["L14_missed"] = missed.astype("Int64")  # blank for players not on an NHL roster
+
+    if "L14_pp_share" in out:
+        out["pp_share_change"] = out["L14_pp_share"] - out["season_pp_share"]
+    out["proj_fp_pg"] = _blend(out)
+
+    out.attrs.update({"as_of": as_of, "end": end, "starts": starts, "scoring": scoring})
+    return out
+
+
+# ---------------------------------------------------------------------- goalies
+
+def goalie_window(client: NHLClient, start: date, end: date) -> pd.DataFrame:
+    """Goalie totals and rates for a date range, indexed by player_id."""
+    raw = client.stats_report("goalie", "summary", start, end)
+    if raw.empty:
+        return pd.DataFrame()
+    df = pd.DataFrame({
+        "name": raw["goalieFullName"],
+        "GP": raw["gamesPlayed"],
+        "GS": raw["gamesStarted"],
+        "W": raw["wins"],
+        "SO": raw["shutouts"],
+        "SV": raw["saves"],
+        "SA": raw["shotsAgainst"],
+        "GA": raw["goalsAgainst"],
+        "toi_sec": raw["timeOnIce"],
+    }).set_axis(raw["playerId"].rename("player_id"))
+    gp = df["GP"].replace(0, np.nan)
+    for c in GOALIE_STATS:
+        df[f"{c}_pg"] = df[c] / gp
+    df["SV_pct"] = df["SV"] / df["SA"].replace(0, np.nan)
+    df["GAA"] = df["GA"] * 3600 / df["toi_sec"].replace(0, np.nan)
+    return df.drop(columns=["toi_sec"])
+
+
+def build_goalie_form(
+    client: NHLClient,
+    as_of: date | None = None,
+    *,
+    windows: tuple[int, ...] = (14, 30),
+    scoring: LeagueScoring = LEAGUE_SCORING,
+) -> pd.DataFrame:
+    """Season and rolling-window form for every goalie, including share of team starts.
+
+    ``<label>_fp_pg`` is fantasy points per game played (relief appearances included).
+    ``<label>_start_share`` is starts divided by the team's completed games in that
+    window: the best simple signal of who is the current No. 1.
+    """
+    as_of = as_of or date.today()
+    starts, end = _window_starts(client, as_of, windows)
+
+    season = goalie_window(client, starts["season"], end)
+    if season.empty:
+        return pd.DataFrame()
+
+    roster = client.rosters().set_index("player_id")
+    out = season[["name"]].copy()
+    out["team"] = roster["team"].reindex(out.index)
+
+    tg = _completed_team_games(client, starts["season"], end)
+
+    for label, start in starts.items():
+        w = season if label == "season" else goalie_window(client, start, end)
+        w = w.reindex(out.index)
+        team_gp = tg[tg["date"] >= start].groupby("team").size()
+        for col in ("GP", "GS", "W", "GA", "SV", "SO", "SV_pct", "GAA"):
+            out[f"{label}_{col}"] = w[col]
+        out[f"{label}_GP"] = out[f"{label}_GP"].fillna(0).astype(int)
+        out[f"{label}_GS"] = out[f"{label}_GS"].fillna(0).astype(int)
+        out[f"{label}_start_share"] = out[f"{label}_GS"] / out["team"].map(team_gp)
+        fp = scoring.goalie_fp(w, suffix="_pg")
+        out[f"{label}_fp_pg"] = fp.where(out[f"{label}_GP"] >= MIN_GP.get(label, 1))
+
+    out["proj_fp_pg"] = _blend(out)
+    out.attrs.update({"as_of": as_of, "end": end, "starts": starts, "scoring": scoring})
+    return out

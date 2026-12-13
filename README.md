@@ -28,12 +28,19 @@ CROSSBAR is being built in three phases:
 ```
 crossbar/
 ├── scripts/
-│   └── yahoo_auth.py       # one-time Yahoo OAuth sign-in and connection check
+│   ├── yahoo_auth.py       # one-time Yahoo OAuth sign-in and connection check
+│   └── nhl_snapshot.py     # weekly slate, team schedules, player form (public NHL data)
 ├── src/
 │   ├── core/
 │   │   ├── yahoo_client.py # Yahoo Fantasy API wrapper (yfpy): auth, throttling, caching
+│   │   ├── nhl_client.py   # public NHL schedule/roster/stats API client
 │   │   └── cache.py        # local on-disk response cache
 │   ├── puck/               # Phase 1: roster diagnostics and start/sit
+│   │   ├── schedule.py     #   heavy/light nights, games per team, off-nights
+│   │   ├── scoring.py      #   league point values (head-to-head points)
+│   │   ├── player_form.py  #   fantasy points per game: last 7/14/30 days vs. season
+│   │   ├── projections.py  #   weekly projections: FP/G x games
+│   │   └── matchups.py     #   opponent goals/shots allowed indexes
 │   ├── banner/             # Phase 2: league history
 │   └── snipe/              # Phase 3: predictive models
 ├── .env.example            # template for local credentials
