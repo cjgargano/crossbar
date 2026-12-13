@@ -1,0 +1,59 @@
+# CROSSBAR
+
+**C**ombined **R**oster **O**ptimization & **S**tatistical **S**ystem for **B**etter **A**nalytics & **R**ankings
+
+CROSSBAR is a personal, non-commercial Python tool for managing my own team in a Yahoo Fantasy Hockey league. It runs locally on my own computer. It is not a hosted service and is not distributed to other users.
+
+> **Status:** early development. The Yahoo connection and caching are in place. Access to the Yahoo Fantasy Sports API is pending Yahoo's approval.
+
+## What it does
+
+CROSSBAR is being built in three phases:
+
+| Phase | Name | Purpose |
+|-------|------|---------|
+| 1 | **PUCK**: Personalized Utility for Coaching & Key Lineup Decisions | Roster diagnostics (category strengths and weaknesses vs. the league average and my weekly opponent) and start/sit recommendations on heavy NHL nights. |
+| 2 | **BANNER**: Benchmarks, Analytics & Notable Numbers for Evaluating Rosters | Archiving my league's past seasons (standings, drafts, transactions) locally to study championship trends. |
+| 3 | **SNIPE**: Statistical NHL Intelligence & Predictive Engine | Player performance models built on public NHL statistics. |
+
+## Yahoo Fantasy Sports data use
+
+- **Read-only.** CROSSBAR reads league settings, rosters, matchups, standings, player stats, draft results and transactions for my own league. It does not write to Yahoo; lineup changes are made by hand in Yahoo.
+- **One user, one league.** Requests are made only for my league, and only when I run the tool.
+- **Low request volume.** Responses are cached locally (`data/cache/`) and requests are throttled to keep calls to Yahoo to a minimum.
+- **Stays local.** Yahoo data is stored only on my computer. It is not published, shared, sold or used for advertising, and it is never committed to this repository.
+
+## Project structure
+
+```
+crossbar/
+├── scripts/
+│   └── yahoo_auth.py       # one-time Yahoo OAuth sign-in and connection check
+├── src/
+│   ├── core/
+│   │   ├── yahoo_client.py # Yahoo Fantasy API wrapper (yfpy): auth, throttling, caching
+│   │   └── cache.py        # local on-disk response cache
+│   ├── puck/               # Phase 1: roster diagnostics and start/sit
+│   ├── banner/             # Phase 2: league history
+│   └── snipe/              # Phase 3: predictive models
+├── .env.example            # template for local credentials
+└── requirements.txt
+```
+
+## Setup
+
+Requires Python 3.11+ and a Yahoo Developer app with Fantasy Sports API access.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+Copy-Item .env.example .env   # then add your Yahoo Client ID and Client Secret
+python -m scripts.yahoo_auth  # sign in to Yahoo and list your leagues
+```
+
+Credentials, OAuth tokens and cached data stay in `.env` and `data/`, both of which are excluded from git.
+
+## Built with
+
+[yfpy](https://github.com/uberfastman/yfpy), pandas, numpy and Streamlit.

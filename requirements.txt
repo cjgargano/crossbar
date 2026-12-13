@@ -1,0 +1,12 @@
+# Yahoo Fantasy API (yfpy pins python-dotenv==1.1.1 and requests==2.32.5)
+yfpy==17.0.0
+python-dotenv==1.1.1
+
+# Data & dashboard (Phase 1)
+pandas>=2.2
+numpy>=1.26
+streamlit>=1.40
+
+# Phase 3 (SNIPE), uncomment when modeling starts:
+# scikit-learn>=1.5
+# scipy>=1.13

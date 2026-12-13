@@ -1,0 +1,28 @@
+# Secrets & OAuth tokens
+.env
+.env.*
+!.env.example
+token.json
+*.token.json
+
+# Local data (Yahoo cache, league history archives)
+data/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Streamlit
+.streamlit/secrets.toml
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
