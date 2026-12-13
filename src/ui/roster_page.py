@@ -223,8 +223,11 @@ def _matchup_tiles(roster: list[RosterPlayer], mine: dict[str, float],
               help="Sum of projected fantasy points from the players the optimizer starts each night.")
     c2.metric("Starts / games", f"{mine['starts']} / {mine['games']}", delta=vs("starts", "{:+.0f} starts"),
               help="Lineup starts vs. total games your players have (active and Out).")
-    c3.metric("Points left on bench", f"{mine['lost']:.1f}", delta=vs("lost", "{:+.1f}"),
-              help="Projected points from players who have a game but don't fit in the lineup.")
+    # Fewer points wasted on the bench is better, so this tile's colors are inverted:
+    # fewer than the opponent = green, more = red.
+    c3.metric("Points left on bench", f"{mine['lost']:.1f}", delta=vs("lost", "{:+.1f}"), delta_color="inverse",
+              help="Projected points from players who have a game but don't fit in the lineup. "
+                   "Fewer than your opponent shows green; more shows red.")
     c4.metric("Healthy goalies", f"{healthy_g} / {MAX_HEALTHY_GOALIES}",
               delta="Over league limit" if healthy_g > MAX_HEALTHY_GOALIES else None,
               delta_color="inverse", delta_arrow="off")
@@ -234,8 +237,8 @@ def _matchup_tiles(roster: list[RosterPlayer], mine: dict[str, float],
     if opponent is None:
         for col, label in ((o1, "Projected points"), (o2, "Starts / games"), (o3, "Points left on bench")):
             col.metric(label, "—")
-        o4.info("Opponent comparison arrives once Yahoo is connected. ▲ green = you're ahead, ▼ red = behind.",
-                icon=":material/link_off:")
+        o4.info("Opponent comparison arrives once Yahoo is connected. Green = better than your opponent, "
+                "red = worse (for bench points, fewer is better).", icon=":material/link_off:")
     else:
         o1.metric("Projected points", f"{opponent['proj']:.1f}")
         o2.metric("Starts / games", f"{opponent['starts']} / {opponent['games']}")
