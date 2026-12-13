@@ -138,9 +138,11 @@ class NHLClient:
 
         Returns:
             One row per game: game_id, date, game_type, state, away, home, away_id,
-            home_id, start_utc. ``state`` is e.g. FUT/PRE/LIVE/CRIT/FINAL/OFF.
+            home_id, away_score, home_score (blank until played), start_utc. ``state`` is
+            e.g. FUT/PRE/LIVE/CRIT/FINAL/OFF.
         """
-        cols = ["game_id", "date", "game_type", "state", "away", "home", "away_id", "home_id", "start_utc"]
+        cols = ["game_id", "date", "game_type", "state", "away", "home", "away_id", "home_id",
+                "away_score", "home_score", "start_utc"]
         rows: list[dict[str, Any]] = []
         cursor = start
         while cursor <= end:
@@ -163,6 +165,8 @@ class NHLClient:
                         "home": g["homeTeam"]["abbrev"],
                         "away_id": g["awayTeam"]["id"],
                         "home_id": g["homeTeam"]["id"],
+                        "away_score": g["awayTeam"].get("score"),
+                        "home_score": g["homeTeam"].get("score"),
                         "start_utc": g.get("startTimeUTC"),
                     })
             cursor = max(date.fromisoformat(days[-1]["date"]), cursor) + timedelta(days=1)

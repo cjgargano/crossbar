@@ -1,0 +1,115 @@
+"""My fantasy roster: league roster rules, local persistence and validation.
+
+Until Yahoo access is approved the roster is entered by hand in the app and saved to
+``data/roster.json`` (git-ignored). The shape mirrors what Yahoo will provide (player,
+eligible positions, roster status) so the Yahoo roster can replace it later.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+ROSTER_FILE = PROJECT_ROOT / "data" / "roster.json"
+
+# League roster settings.
+STARTING_SLOTS: dict[str, int] = {"C": 2, "LW": 2, "RW": 2, "D": 4, "G": 2}
+BENCH_SPOTS = 8
+IR_SPOTS = 3
+NA_SPOTS = 1
+MAX_HEALTHY_GOALIES = 3  # league house rule
+
+POSITIONS = ("C", "LW", "RW", "D", "G")
+
+# Roster statuses:
+#   Active - healthy, available to start (counts toward starters + bench)
+#   Out    - on the active roster but not playing (day-to-day, scratched); never started
+#   IR+    - in an IR+ spot
+#   NA     - in the NA spot (not active in the NHL)
+STATUSES = ("Active", "Out", "IR+", "NA")
+
+NHL_TO_FANTASY_POS = {"C": "C", "L": "LW", "R": "RW", "D": "D", "G": "G"}
+
+
+@dataclass
+class RosterPlayer:
+    """One player on my fantasy roster."""
+
+    player_id: int
+    name: str
+    team: str | None
+    positions: list[str] = field(default_factory=list)  # fantasy eligibility, e.g. ["C", "LW"]
+    status: str = "Active"
+
+    @property
+    def is_goalie(self) -> bool:
+        return "G" in self.positions
+
+    @property
+    def on_active_roster(self) -> bool:
+        """Occupies a starter/bench spot (i.e. not in IR+ or NA)."""
+        return self.status in ("Active", "Out")
+
+    @property
+    def can_start(self) -> bool:
+        return self.status == "Active"
+
+
+@dataclass(frozen=True)
+class RosterIssue:
+    level: str  # "error" (breaks a league rule) or "warning"
+    message: str
+
+
+def default_positions(nhl_position: str | None) -> list[str]:
+    """Fantasy eligibility implied by the NHL's listed position (edit for dual eligibility)."""
+    pos = NHL_TO_FANTASY_POS.get(nhl_position or "")
+    return [pos] if pos else []
+
+
+def load_roster(path: Path = ROSTER_FILE) -> list[RosterPlayer]:
+    """Read the saved roster (empty list if none saved yet)."""
+    if not path.is_file():
+        return []
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return [RosterPlayer(**p) for p in data.get("players", [])]
+
+
+def save_roster(players: list[RosterPlayer], path: Path = ROSTER_FILE) -> None:
+    """Write the roster to disk."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {"players": [asdict(p) for p in players]}
+    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+
+def validate_roster(players: list[RosterPlayer]) -> list[RosterIssue]:
+    """Check the roster against league limits and the healthy-goalie rule."""
+    issues: list[RosterIssue] = []
+    active = [p for p in players if p.on_active_roster]
+    max_active = sum(STARTING_SLOTS.values()) + BENCH_SPOTS
+
+    if len(active) > max_active:
+        issues.append(RosterIssue("error", f"{len(active)} players on the active roster; the limit is "
+                                           f"{max_active} ({sum(STARTING_SLOTS.values())} starters + {BENCH_SPOTS} bench)."))
+    n_ir = sum(p.status == "IR+" for p in players)
+    if n_ir > IR_SPOTS:
+        issues.append(RosterIssue("error", f"{n_ir} players in IR+; the limit is {IR_SPOTS}."))
+    n_na = sum(p.status == "NA" for p in players)
+    if n_na > NA_SPOTS:
+        issues.append(RosterIssue("error", f"{n_na} players in NA; the limit is {NA_SPOTS}."))
+
+    healthy_goalies = [p for p in players if p.is_goalie and p.status == "Active"]
+    if len(healthy_goalies) > MAX_HEALTHY_GOALIES:
+        issues.append(RosterIssue("error", f"{len(healthy_goalies)} healthy goalies; league rule allows at most "
+                                           f"{MAX_HEALTHY_GOALIES}."))
+
+    for p in players:
+        if not p.positions:
+            issues.append(RosterIssue("warning", f"{p.name} has no eligible positions, so can't be started."))
+    for pos, n in STARTING_SLOTS.items():
+        eligible = sum(pos in p.positions for p in players if p.can_start)
+        if eligible < n:
+            issues.append(RosterIssue("warning", f"Only {eligible} active player(s) eligible at {pos} for {n} slot(s)."))
+    return issues

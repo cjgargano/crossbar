@@ -1,0 +1,11 @@
+# CROSSBAR dashboard theme: dark, grey + blue.
+[theme]
+base = "dark"
+primaryColor = "#338ced"
+backgroundColor = "#121519"
+secondaryBackgroundColor = "#1c2128"
+textColor = "#e6e9ee"
+font = "sans serif"
+
+[browser]
+gatherUsageStats = false

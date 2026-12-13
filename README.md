@@ -27,6 +27,7 @@ CROSSBAR is being built in three phases:
 
 ```
 crossbar/
+├── app.py                  # Streamlit dashboard (streamlit run app.py)
 ├── scripts/
 │   ├── yahoo_auth.py       # one-time Yahoo OAuth sign-in and connection check
 │   └── nhl_snapshot.py     # weekly slate, team schedules, player form (public NHL data)
@@ -40,7 +41,11 @@ crossbar/
 │   │   ├── scoring.py      #   league point values (head-to-head points)
 │   │   ├── player_form.py  #   fantasy points per game: last 7/14/30 days vs. season
 │   │   ├── projections.py  #   weekly projections: FP/G x games
-│   │   └── matchups.py     #   opponent goals/shots allowed indexes
+│   │   ├── matchups.py     #   opponent goals/shots allowed indexes
+│   │   ├── roster.py       #   my roster, league roster rules, validation
+│   │   ├── lineup_optimizer.py # nightly optimal lineup and weekly start/sit plan
+│   │   └── snapshot.py     #   one-call weekly data bundle for the CLI and the app
+│   ├── ui/                 # Streamlit pages (My Roster, NHL Trends Snapshot), theme
 │   ├── banner/             # Phase 2: league history
 │   └── snipe/              # Phase 3: predictive models
 ├── .env.example            # template for local credentials
@@ -57,6 +62,7 @@ python -m venv .venv
 pip install -r requirements.txt
 Copy-Item .env.example .env   # then add your Yahoo Client ID and Client Secret
 python -m scripts.yahoo_auth  # sign in to Yahoo and list your leagues
+streamlit run app.py          # open the dashboard in your browser
 ```
 
 Credentials, OAuth tokens and cached data stay in `.env` and `data/`, both of which are excluded from git.

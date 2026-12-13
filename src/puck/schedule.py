@@ -11,9 +11,10 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-# A night is "light" with <= LIGHT_MAX games and "heavy" with >= HEAVY_MIN games.
-# With 32 teams, 10+ games means 20+ teams playing, so lineup slots are the bottleneck.
-LIGHT_MAX = 6
+# A night is "light" with <= LIGHT_MAX games (1-5), "medium" with 6-9 and "heavy" with
+# >= HEAVY_MIN games. With 32 teams, 10+ games means 20+ teams playing, so lineup slots
+# are the bottleneck; 5 or fewer means at most 10 teams, so bench players get starts.
+LIGHT_MAX = 5
 HEAVY_MIN = 10
 
 
@@ -74,12 +75,17 @@ def team_week_outlook(sched: pd.DataFrame, start: date, end: date, *,
         start: First date (inclusive).
         end: Last date (inclusive).
         light_max: Nights with this many games or fewer count as off-nights.
-        team_context: Optional output of :func:`src.puck.matchups.team_context`; adds the
-            average opponent defensive softness for the week.
+        team_context: Optional output of :func:`src.puck.matchups.team_context`; adds
+            opponent-strength columns for the week.
 
     Returns:
-        One row per team: games, off_night_games, back_to_backs, opponents and,
-        if ``team_context`` is given, opp_ga_index / opp_sa_index (>1 = softer than average).
+        One row per team: games, off_night_games, back_to_backs, opponents and, if
+        ``team_context`` is given:
+
+        * opp_ga_index / opp_sa_index / opp_gf_index: average opponent goals-allowed,
+          shots-allowed and goals-scored indexes (>1 = above league average).
+        * opp_ga_sum, opp_ga_sum_off, opp_gf_sum: sums of (index - 1) over all games /
+          off-night games / all games, used by the matchup-adjusted weekly projections.
     """
     week = sched[(sched["date"] >= start) & (sched["date"] <= end)]
     tg = team_games(week)
@@ -103,8 +109,16 @@ def team_week_outlook(sched: pd.DataFrame, start: date, end: date, *,
         }
         if team_context is not None and not team_context.empty:
             ctx = team_context.reindex(g["opp"])
-            row["opp_ga_index"] = round(float(ctx["ga_index"].mean()), 2)
-            row["opp_sa_index"] = round(float(ctx["sa_index"].mean()), 2)
+            ga_idx = ctx["ga_index"].fillna(1.0).to_numpy()
+            gf_idx = ctx["gf_index"].fillna(1.0).to_numpy()
+            off = g["off_night"].to_numpy()
+            row["opp_ga_index"] = round(float(ga_idx.mean()), 2)
+            row["opp_gf_index"] = round(float(gf_idx.mean()), 2)
+            if "sa_index" in ctx:
+                row["opp_sa_index"] = round(float(ctx["sa_index"].mean()), 2)
+            row["opp_ga_sum"] = float((ga_idx - 1).sum())
+            row["opp_ga_sum_off"] = float(((ga_idx - 1) * off).sum())
+            row["opp_gf_sum"] = float((gf_idx - 1).sum())
         rows.append(row)
 
     out = pd.DataFrame(rows)

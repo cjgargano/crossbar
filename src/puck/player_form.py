@@ -35,10 +35,13 @@ SKATER_REPORTS: dict[str, dict[str, str]] = {
 }
 
 SKATER_STATS = ("G", "A", "P", "PM", "PIM", "PPP", "SHP", "SOG", "GWG", "HIT", "BLK", "FW")
+OFFENSE_STATS = ("G", "A", "P", "PM", "PPP", "SHP", "GWG")  # stats that track team scoring
 GOALIE_STATS = ("W", "GA", "SV", "SO")
 
-# Minimum games for a window's FP/G to count (small samples are noise).
-MIN_GP = {"season": 5, "L7": 2, "L14": 3, "L30": 5}
+# Minimum games for a rolling window's FP/G to count (small samples are noise).
+# Season FP/G always shows (from 1 game): a season always has at least as many games
+# as any window inside it, so a player never shows recent form without a season figure.
+MIN_GP = {"season": 1, "L7": 2, "L14": 3, "L30": 5}
 
 # Weights for blending windows into proj_fp_pg. Missing windows (too few games) are
 # dropped and the remaining weights renormalised.
@@ -131,8 +134,9 @@ def build_skater_form(
         (``season``, ``L7``, ...): ``<label>_GP``, ``<label>_toi``, ``<label>_pp_toi``,
         ``<label>_pp_share``, ``<label>_<stat>_pg`` and ``<label>_fp_pg`` (blank when
         the window has too few games). Also ``trend_L<n>`` (window FP/G minus season
-        FP/G), ``L14_missed`` (team games missed in the last 14 days: an injury or
-        scratch flag), ``pp_share_change`` (L14 minus season) and ``proj_fp_pg``.
+        FP/G), ``L<n>_missed`` (team games missed in the window: an injury or scratch
+        flag), ``L<n>_pp_share_change`` (window minus season PP share; ``pp_share_change``
+        is the L14 version) and ``proj_fp_pg``.
     """
     as_of = as_of or date.today()
     starts, end = _window_starts(client, as_of, windows)
@@ -158,16 +162,26 @@ def build_skater_form(
     for n in windows:
         out[f"trend_L{n}"] = out[f"L{n}_fp_pg"] - out["season_fp_pg"]
 
-    # Games the player's current team played in the last 14 days that he missed:
+    # Games the player's current team played in each window that he missed:
     # a quick injury / scratch flag (the public API has no injury feed).
-    if "L14" in starts:
-        tg = _completed_team_games(client, starts["L14"], end)
-        missed = (out["team"].map(tg.groupby("team").size()) - out["L14_GP"]).clip(lower=0)
-        out["L14_missed"] = missed.astype("Int64")  # blank for players not on an NHL roster
+    tg = _completed_team_games(client, starts["season"], end)
+    for n in windows:
+        label = f"L{n}"
+        team_gp = tg[tg["date"] >= starts[label]].groupby("team").size()
+        missed = (out["team"].map(team_gp) - out[f"{label}_GP"]).clip(lower=0)
+        out[f"{label}_missed"] = missed.astype("Int64")  # blank for players not on an NHL roster
+        out[f"{label}_pp_share_change"] = out[f"{label}_pp_share"] - out["season_pp_share"]
 
     if "L14_pp_share" in out:
-        out["pp_share_change"] = out["L14_pp_share"] - out["season_pp_share"]
+        out["pp_share_change"] = out["L14_pp_share_change"]
     out["proj_fp_pg"] = _blend(out)
+
+    # Share of his fantasy points that come from scoring (vs. hits/blocks etc.): the part
+    # that moves with how many goals the opponent allows. Used for matchup adjustments.
+    offense_w = {k: v for k, v in scoring.skater.items() if k in OFFENSE_STATS}
+    offense_fp = sum(out[f"season_{k}_pg"] * v for k, v in offense_w.items())
+    total = out["season_fp_pg"].where(out["season_fp_pg"] > 0)
+    out["offense_share"] = (offense_fp / total).clip(0, 1).fillna(0.0)
 
     out.attrs.update({"as_of": as_of, "end": end, "starts": starts, "scoring": scoring})
     return out
@@ -203,7 +217,7 @@ def build_goalie_form(
     client: NHLClient,
     as_of: date | None = None,
     *,
-    windows: tuple[int, ...] = (14, 30),
+    windows: tuple[int, ...] = (7, 14, 30),
     scoring: LeagueScoring = LEAGUE_SCORING,
 ) -> pd.DataFrame:
     """Season and rolling-window form for every goalie, including share of team starts.
@@ -238,5 +252,7 @@ def build_goalie_form(
         out[f"{label}_fp_pg"] = fp.where(out[f"{label}_GP"] >= MIN_GP.get(label, 1))
 
     out["proj_fp_pg"] = _blend(out)
+    # Goals against per game played: the baseline that opponent strength scales.
+    out["ga_pg"] = out["season_GA"] / out["season_GP"].replace(0, np.nan)
     out.attrs.update({"as_of": as_of, "end": end, "starts": starts, "scoring": scoring})
     return out
