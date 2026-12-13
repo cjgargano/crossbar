@@ -23,10 +23,24 @@ from src.puck.roster import (
 from src.puck.schedule import slate_tier
 from src.puck.snapshot import WeeklySnapshot
 from src.ui.data import COMPARE_WINDOWS, DEFAULT_WINDOW, current_snapshot, load_player_pool
-from src.ui.theme import BLUE, TEXT_MUTED, TIER_DOT, WARNING, fit_height, page_header, styled
+from src.ui.theme import (
+    BLUE,
+    TEXT_MUTED,
+    TIER_DOT,
+    WARNING,
+    fit_height,
+    format_positions,
+    page_header,
+    styled,
+    with_position_sort,
+)
 
 SLOT_ORDER = {pos: i for i, pos in enumerate(STARTING_SLOTS)}
 MATCHUP_LABEL = {"easy": "🟢 easy", "avg": "🟡 average", "tough": "🔴 tough"}
+
+# Roster-outlook flag thresholds (documented on the Metric Definitions page).
+MISSED_FLAG_MIN = 2       # games missed in the window before flagging
+PP_FLAG_CHANGE = 0.15     # change in share of team PP time before flagging a role change
 FORWARD_POS = {"C", "LW", "RW"}
 
 
@@ -153,12 +167,12 @@ def _flags(p: RosterPlayer, row: pd.Series | None, n: int) -> str:
         return "No NHL stats this season"
     flags = []
     missed = row.get(f"L{n}_missed")
-    if pd.notna(missed) and missed >= 2:
+    if pd.notna(missed) and missed >= MISSED_FLAG_MIN:
         flags.append(f"⚠ Missed {int(missed)} of team's last-{n}-day games")
     change = row.get(f"L{n}_pp_share_change")
-    if pd.notna(change) and change >= 0.15:
+    if pd.notna(change) and change >= PP_FLAG_CHANGE:
         flags.append("▲ Bigger PP role")
-    elif pd.notna(change) and change <= -0.15:
+    elif pd.notna(change) and change <= -PP_FLAG_CHANGE:
         flags.append("▼ Smaller PP role")
     share = row.get(f"L{n}_start_share")
     if p.is_goalie and pd.notna(share):
@@ -177,6 +191,7 @@ def _outlook_table(roster: list[RosterPlayer], snap: WeeklySnapshot, summary: pd
         season, recent = get("season_fp_pg"), get(f"L{n}_fp_pg")
         s = summary.loc[p.player_id] if p.player_id in summary.index else None
         rows.append({
+            "player_id": p.player_id,
             "Player": p.name,
             "Pos": "/".join(p.positions),
             "Team": p.team or "—",
@@ -191,6 +206,39 @@ def _outlook_table(roster: list[RosterPlayer], snap: WeeklySnapshot, summary: pd
             "Flags": _flags(p, row, n),
         })
     return pd.DataFrame(rows).sort_values("Proj pts (started)", ascending=False)
+
+
+def _position_summary(roster: list[RosterPlayer], outlook: pd.DataFrame, nightly: pd.DataFrame,
+                      days: list[date], n: int) -> pd.DataFrame:
+    """Totals and averages per fantasy position, in Yahoo order (C, LW, RW, D, G).
+
+    A player eligible at several positions counts toward each of them. Averages skip
+    players without a value (e.g. too few games in the window).
+    """
+    by_id = outlook.set_index("player_id")
+    recent_col = f"Last {n}d FP/G"
+    rows = []
+    for pos in POSITIONS:
+        ids = [p.player_id for p in roster if pos in p.positions]
+        active = sum(1 for p in roster if pos in p.positions and p.can_start)
+        sub = by_id.reindex(ids)
+        filled = int((nightly["slot"] == pos).sum()) if not nightly.empty else 0
+        capacity = STARTING_SLOTS.get(pos, 0) * len(days)
+        rows.append({
+            "Position": pos,
+            "Players": len(ids),
+            "Active": active,
+            "Slots": STARTING_SLOTS.get(pos, 0),
+            "Slot-nights filled": f"{filled} / {capacity}",
+            "Games": int(sub["Games"].sum()) if ids else 0,
+            "Starts": int(sub["Starts"].sum()) if ids else 0,
+            "Avg season FP/G": sub["Season FP/G"].astype(float).mean() if ids else None,
+            f"Avg last {n}d FP/G": sub[recent_col].astype(float).mean() if ids else None,
+            "Avg trend": sub["Trend"].astype(float).mean() if ids else None,
+            "Avg proj FP/G": sub["Proj FP/G"].astype(float).mean() if ids else None,
+            "Proj pts (started)": float(sub["Proj pts (started)"].sum()) if ids else 0.0,
+        })
+    return pd.DataFrame(rows)
 
 
 def team_totals(summary: pd.DataFrame) -> dict[str, float]:
@@ -279,14 +327,16 @@ def _daily_start_sit(roster: list[RosterPlayer], nightly: pd.DataFrame, snap: We
     with left:
         st.markdown(f"**Start** · {len(start)} of {sum(STARTING_SLOTS.values())} slots filled · "
                     f"{start['value'].sum():.1f} projected pts")
-        st.dataframe(styled(start.rename(columns={"slot": "Slot"})[["Slot", "Player", "Opponent", "Matchup", "Base pts", "Proj pts"]]),
+        st.dataframe(styled(start.rename(columns={"slot": "Slot"})[["Slot", "Player", "Opponent", "Matchup", "Base pts",
+                                                                    "Proj pts"]], pos_cols=["Slot"]),
                      hide_index=True, width="stretch", height=fit_height(len(start)))
     with right:
         st.markdown("**Sit** · has a game but outscored at his positions")
         if sit.empty:
             st.caption("Nobody with a game is left on the bench.")
         else:
-            st.dataframe(styled(sit[["Player", "Pos", "Opponent", "Matchup", "Proj pts"]]), hide_index=True,
+            st.dataframe(styled(sit[["Player", "Pos", "Opponent", "Matchup", "Proj pts"]], pos_cols=["Pos"]),
+                         hide_index=True,
                          width="stretch", height=fit_height(len(sit)))
         if not out.empty:
             st.markdown(f"**Out** · {', '.join(out['Player'])}")
@@ -325,7 +375,8 @@ def _plan_group(title: str, players: list[RosterPlayer], nightly: pd.DataFrame,
     total_starts, total_games = int(table["Starts"].sum()), int(table["Games"].sum())
     st.markdown(f"**{title}** · {total_starts} starts from {total_games} games · "
                 f"{table['Proj pts'].sum():.1f} projected pts")
-    sty = table.style.map(cell, subset=day_cols).format({"Proj pts": "{:.1f}"})
+    table, pos_map = with_position_sort(table, ["Pos"])
+    sty = format_positions(table.style.map(cell, subset=day_cols).format({"Proj pts": "{:.1f}"}), pos_map)
     st.dataframe(sty, hide_index=True, width="stretch", height=fit_height(len(table)),
                  column_config={"Starts": st.column_config.NumberColumn("Starts", help="Nights the plan starts him"),
                                 "Games": st.column_config.NumberColumn("Games", help="Nights his team plays")})
@@ -386,14 +437,30 @@ def render() -> None:
                                   key="outlook_window") or DEFAULT_WINDOW
     n = COMPARE_WINDOWS[choice]
     outlook = _outlook_table(roster, snap, summary, n)
-    st.dataframe(styled(outlook, trend_cols=["Trend"], flag_cols=["Flags"]), hide_index=True, width="stretch",
-                 height=fit_height(len(outlook)),
+    st.dataframe(styled(outlook.drop(columns="player_id"), trend_cols=["Trend"], flag_cols=["Flags"],
+                        pos_cols=["Pos"]),
+                 hide_index=True, width="stretch", height=fit_height(len(outlook)),
                  column_config={"Flags": st.column_config.TextColumn("Flags", width="large")})
     st.caption(f"FP/G = fantasy points per game under your league scoring. Trend = last {n} days minus season "
                "(▲ hotter, ▼ colder; blank if he hasn't played enough games in the window). "
                "Proj FP/G and the start/sit plan always use the blend of season (50%), last 30 days (30%) and "
                "last 14 days (20%), whichever window is selected. Goalie points are weighted by how often "
                "they've been starting.")
+
+    st.markdown("**Summary by position**")
+    pos_summary = _position_summary(roster, outlook, nightly, days, n)
+    st.dataframe(styled(pos_summary, trend_cols=["Avg trend"], pos_cols=["Position"]), hide_index=True,
+                 width="stretch", height=fit_height(len(pos_summary)),
+                 column_config={
+                     "Players": st.column_config.NumberColumn(
+                         "Players", help="Everyone eligible at this position, any status"),
+                     "Active": st.column_config.NumberColumn("Active", help="Eligible players with status Active"),
+                     "Slot-nights filled": st.column_config.TextColumn(
+                         "Slot-nights filled", help="Starts the plan makes in this slot ÷ (slots × planned nights)"),
+                 })
+    st.caption("Players eligible at more than one position count toward every position they're eligible for, so "
+               "player counts, games, starts and points add up to more than your roster total. Slot-nights filled "
+               "is the exception: it counts only where the plan actually starts each player.")
 
     st.subheader("Start / sit by night")
     _daily_start_sit(roster, nightly, snap, days)

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from src.ui import roster_page, trends_page
+from src.ui import definitions_page, roster_page, trends_page
 from src.ui.data import WEEK_OPTIONS
 from src.ui.theme import apply_theme
 
@@ -22,6 +22,8 @@ pages = st.navigation(
                          url_path="roster", default=True)],
         "Trends": [st.Page(trends_page.render, title="NHL Trends Snapshot", icon=":material/trending_up:",
                            url_path="trends")],
+        "Reference": [st.Page(definitions_page.render, title="Metric Definitions", icon=":material/menu_book:",
+                              url_path="definitions")],
     }
 )
 

@@ -8,6 +8,8 @@ icon and a text label.
 
 from __future__ import annotations
 
+import base64
+import html
 import math
 
 import pandas as pd
@@ -50,8 +52,80 @@ def owner_icon(player_id: int, my_ids: set[int], ownership: dict[int, str] | Non
         return OWNER_ICONS.get(ownership.get(player_id, "free_agent"), "")
     return ""
 
+def _rink_svg() -> str:
+    """Stylised top-down hockey rink in the app palette, as a base64 data URI.
+
+    Drawn wide and short to sit behind page headers; lines are faint so header text
+    stays readable. Red lines/circles use the muted red, blue lines the accent blue.
+    """
+    red, blue = "#eb6263", BLUE
+    line = f'stroke="{red}" stroke-opacity="0.35" stroke-width="2.5" fill="none" stroke-linecap="round"'
+    faceoffs = [(190, 75), (190, 185), (810, 75), (810, 185)]
+    neutral_dots = [(375, 75), (375, 185), (625, 75), (625, 185)]
+    parts = [
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 260" preserveAspectRatio="xMidYMid slice">',
+        '<defs><linearGradient id="ice" x1="0" y1="0" x2="1" y2="1">'
+        '<stop offset="0" stop-color="#1a2633"/><stop offset="1" stop-color="#121820"/></linearGradient>'
+        '<radialGradient id="sheen" cx="0.5" cy="0.45" r="0.6">'
+        '<stop offset="0" stop-color="#ffffff" stop-opacity="0.06"/>'
+        '<stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient></defs>',
+        '<rect width="1000" height="260" fill="url(#ice)"/>',
+        '<rect width="1000" height="260" fill="url(#sheen)"/>',
+        # goal lines, blue lines, center red line
+        f'<line x1="75" y1="30" x2="75" y2="230" stroke="{red}" stroke-opacity="0.35" stroke-width="3"/>',
+        f'<line x1="925" y1="30" x2="925" y2="230" stroke="{red}" stroke-opacity="0.35" stroke-width="3"/>',
+        f'<rect x="325" y="12" width="12" height="236" fill="{blue}" fill-opacity="0.32"/>',
+        f'<rect x="663" y="12" width="12" height="236" fill="{blue}" fill-opacity="0.32"/>',
+        f'<rect x="497" y="12" width="6" height="236" fill="{red}" fill-opacity="0.32"/>',
+        # center circle (red, like the center line) and dot
+        f'<circle cx="500" cy="130" r="55" fill="none" stroke="{red}" stroke-opacity="0.35" stroke-width="2.5"/>',
+        f'<circle cx="500" cy="130" r="4" fill="{blue}" fill-opacity="0.6"/>',
+        # goal creases
+        f'<path d="M75 108 A22 22 0 0 1 75 152 Z" fill="{blue}" fill-opacity="0.18" '
+        f'stroke="{red}" stroke-opacity="0.35" stroke-width="2"/>',
+        f'<path d="M925 108 A22 22 0 0 0 925 152 Z" fill="{blue}" fill-opacity="0.18" '
+        f'stroke="{red}" stroke-opacity="0.35" stroke-width="2"/>',
+    ]
+    for x, y in faceoffs:
+        r = 40
+        parts.append(f'<circle cx="{x}" cy="{y}" r="{r}" {line}/>'
+                     f'<circle cx="{x}" cy="{y}" r="4.5" fill="{red}" fill-opacity="0.45"/>')
+        # hash marks: a pair on the outside of the circle, top and bottom
+        for dx in (-9, 9):
+            edge = (r * r - dx * dx) ** 0.5
+            parts.append(f'<line x1="{x + dx}" y1="{y - edge:.1f}" x2="{x + dx}" y2="{y - edge - 10:.1f}" {line}/>'
+                         f'<line x1="{x + dx}" y1="{y + edge:.1f}" x2="{x + dx}" y2="{y + edge + 10:.1f}" {line}/>')
+        # L-shaped marks around the faceoff dot
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                parts.append(f'<path d="M{x + sx * 20} {y + sy * 6} L{x + sx * 8} {y + sy * 6} '
+                             f'L{x + sx * 8} {y + sy * 15}" {line}/>')
+    for x, y in neutral_dots:
+        parts.append(f'<circle cx="{x}" cy="{y}" r="4.5" fill="{red}" fill-opacity="0.45"/>')
+    parts.append("</svg>")
+    encoded = base64.b64encode("".join(parts).encode()).decode()
+    return f"data:image/svg+xml;base64,{encoded}"
+
+
+RINK_URI = _rink_svg()
+
 CSS = f"""
 <style>
+  .cb-hero {{
+    position: relative;
+    border: 1px solid {BORDER};
+    border-radius: 14px;
+    padding: 1.4rem 1.75rem 1.25rem;
+    margin: 0 0 1.25rem;
+    background:
+      linear-gradient(90deg, rgba(18,21,25,0.94) 0%, rgba(18,21,25,0.70) 40%, rgba(18,21,25,0.25) 100%),
+      url("{RINK_URI}") center / cover no-repeat;
+    overflow: hidden;
+  }}
+  .cb-hero .cb-eyebrow {{ margin-bottom: 0.1rem; }}
+  .cb-hero h1 {{ margin: 0; padding: 0.1rem 0 0.3rem; font-size: 2.25rem; line-height: 1.15; }}
+  .cb-hero [data-testid="stHeaderActionElements"] {{ display: none; }}
+  .cb-hero .cb-muted {{ color: #b4bcc8; }}
   [data-testid="stMetric"] {{
     background: {SURFACE};
     border: 1px solid {BORDER};
@@ -76,11 +150,13 @@ def apply_theme() -> None:
 
 
 def page_header(eyebrow: str, title: str, subtitle: str | None = None) -> None:
-    """Consistent page heading: small blue eyebrow, title, muted subtitle."""
-    st.markdown(f'<div class="cb-eyebrow">{eyebrow}</div>', unsafe_allow_html=True)
-    st.title(title)
-    if subtitle:
-        st.markdown(f'<div class="cb-muted">{subtitle}</div>', unsafe_allow_html=True)
+    """Page heading on a rink banner: small blue eyebrow, title, muted subtitle."""
+    sub = f'<div class="cb-muted">{html.escape(subtitle)}</div>' if subtitle else ""
+    st.markdown(
+        f'<div class="cb-hero"><div class="cb-eyebrow">{html.escape(eyebrow)}</div>'
+        f"<h1>{html.escape(title)}</h1>{sub}</div>",
+        unsafe_allow_html=True,
+    )
 
 
 TREND_THRESHOLD = 0.05  # changes smaller than this show as flat
@@ -126,12 +202,51 @@ def fit_height(n_rows: int) -> int:
     return 38 + 35 * max(n_rows, 1)
 
 
-def styled(df: pd.DataFrame, trend_cols: list[str] = (), flag_cols: list[str] = ()) -> "pd.io.formats.style.Styler":
+# Yahoo's position order: clicking a position column sorts C, LW, RW, D, G.
+POS_ORDER = ("C", "LW", "RW", "D", "G")
+
+
+def position_codes(labels: list[str]) -> tuple[list[int], dict[int, str]]:
+    """Turn position labels ('C', 'LW/RW', ...) into integers that sort in Yahoo order.
+
+    Labels sort by their first position, then any further positions, so 'C/LW' comes
+    after 'C' and before 'LW'. Returns the codes and a code -> label map for display.
+    """
+    def key(label: str) -> tuple[int, ...]:
+        parts = [p for p in str(label).split("/") if p]
+        return tuple(POS_ORDER.index(p) if p in POS_ORDER else len(POS_ORDER) for p in parts) or (99,)
+
+    ordered = sorted(set(labels), key=key)
+    code = {label: i for i, label in enumerate(ordered)}
+    return [code[label] for label in labels], {i: label for label, i in code.items()}
+
+
+def with_position_sort(df: pd.DataFrame, pos_cols: list[str]) -> tuple[pd.DataFrame, dict[str, dict[int, str]]]:
+    """Replace position columns with sortable codes; returns the frame and display maps."""
+    df = df.copy()
+    maps: dict[str, dict[int, str]] = {}
+    for c in pos_cols:
+        if c in df.columns:
+            df[c], maps[c] = position_codes(df[c].fillna("").astype(str).tolist())
+    return df, maps
+
+
+def format_positions(sty: "pd.io.formats.style.Styler", maps: dict[str, dict[int, str]]) -> "pd.io.formats.style.Styler":
+    """Show position codes from :func:`with_position_sort` as their labels."""
+    for c, m in maps.items():
+        sty = sty.format(lambda v, m=m: m.get(v, ""), subset=[c])
+    return sty
+
+
+def styled(df: pd.DataFrame, trend_cols: list[str] = (), flag_cols: list[str] = (),
+           pos_cols: list[str] = ()) -> "pd.io.formats.style.Styler":
     """Two-decimal formatting plus trend/flag coloring for st.dataframe.
 
     ``trend_cols`` must hold numbers (deltas); they display as '+1.23 ▲' but sort numerically.
+    ``pos_cols`` hold position labels; they display unchanged but sort C, LW, RW, D, G.
     """
-    sty = df.style.format(precision=2, na_rep="–")
+    df, maps = with_position_sort(df, list(pos_cols))
+    sty = format_positions(df.style.format(precision=2, na_rep="–"), maps)
     for c in trend_cols:
         if c in df.columns:
             sty = sty.format(trend_format, subset=[c]).map(color_trend, subset=[c])
