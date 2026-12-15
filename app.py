@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from src.ui import definitions_page, roster_page, trends_page
+from src.ui import definitions_page, lineup_page, profile_page, trends_page
 from src.ui.data import WEEK_OPTIONS
 from src.ui.theme import apply_theme
 
@@ -18,8 +18,12 @@ apply_theme()
 
 pages = st.navigation(
     {
-        "PUCK": [st.Page(roster_page.render, title="My Roster", icon=":material/groups:",
-                         url_path="roster", default=True)],
+        "PUCK": [
+            st.Page(profile_page.render, title="Team Profile", icon=":material/groups:",
+                    url_path="profile", default=True),
+            st.Page(lineup_page.render, title="Lineup", icon=":material/format_list_numbered:",
+                    url_path="lineup"),
+        ],
         "Trends": [st.Page(trends_page.render, title="NHL Trends Snapshot", icon=":material/trending_up:",
                            url_path="trends")],
         "Reference": [st.Page(definitions_page.render, title="Metric Definitions", icon=":material/menu_book:",

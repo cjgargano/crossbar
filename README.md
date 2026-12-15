@@ -6,13 +6,31 @@ CROSSBAR is a personal, non-commercial Python tool for managing my own team in a
 
 > **Status:** early development. The Yahoo connection and caching are in place. Access to the Yahoo Fantasy Sports API is pending Yahoo's approval.
 
+## Launch the app
+
+From PowerShell, in the project folder:
+
+```powershell
+cd C:\Users\chris\Documents\github\crossbar
+.\.venv\Scripts\Activate.ps1
+streamlit run app.py
+```
+
+The dashboard opens in your browser (or go to http://localhost:8501). Press **Ctrl+C** in the PowerShell window to stop it.
+
+Or launch it in one line, without activating the virtual environment first:
+
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run app.py
+```
+
 ## What it does
 
 CROSSBAR is being built in three phases:
 
 | Phase | Name | Purpose |
 |-------|------|---------|
-| 1 | **PUCK**: Personalized Utility for Coaching & Key Lineup Decisions | Roster diagnostics (category strengths and weaknesses vs. the league average and my weekly opponent) and start/sit recommendations on heavy NHL nights. |
+| 1 | **PUCK**: Personalized Utility for Coaching & Key Lineup Decisions | Roster diagnostics (category strengths and weaknesses vs. the league average and my weekly opponent), start/sit recommendations on heavy NHL nights, and add/drop recommendations. |
 | 2 | **BANNER**: Benchmarks, Analytics & Notable Numbers for Evaluating Rosters | Archiving my league's past seasons (standings, drafts, transactions) locally to study championship trends. |
 | 3 | **SNIPE**: Statistical NHL Intelligence & Predictive Engine | Player performance models built on public NHL statistics. |
 
@@ -42,10 +60,11 @@ crossbar/
 │   │   ├── player_form.py  #   fantasy points per game: last 7/14/30 days vs. season
 │   │   ├── projections.py  #   weekly projections: FP/G x games
 │   │   ├── matchups.py     #   opponent goals/shots allowed indexes
+│   │   ├── linemates.py    #   lines, D pairs and PP units from NHL shift charts
 │   │   ├── roster.py       #   my roster, league roster rules, validation
 │   │   ├── lineup_optimizer.py # nightly optimal lineup and weekly start/sit plan
 │   │   └── snapshot.py     #   one-call weekly data bundle for the CLI and the app
-│   ├── ui/                 # Streamlit pages (My Roster, NHL Trends Snapshot), theme
+│   ├── ui/                 # Streamlit pages (Team Profile, Lineup, NHL Trends Snapshot), theme
 │   ├── banner/             # Phase 2: league history
 │   └── snipe/              # Phase 3: predictive models
 ├── .env.example            # template for local credentials

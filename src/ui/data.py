@@ -12,6 +12,8 @@ import pandas as pd
 import streamlit as st
 
 from src.core.nhl_client import NHLClient
+from src.puck.actuals import game_points
+from src.puck.linemates import TeamLines, build_team_lines
 from src.puck.snapshot import WeeklySnapshot, build_snapshot
 
 WEEK_OPTIONS = {"This week": 0, "Next week": 1}
@@ -32,6 +34,18 @@ def nhl_client() -> NHLClient:
 @st.cache_data(ttl=3600, show_spinner=False)
 def load_snapshot(target: date, as_of: date, version: int = SNAPSHOT_VERSION) -> WeeklySnapshot:
     return build_snapshot(nhl_client(), target, as_of=as_of)
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def load_team_lines(teams: tuple[str, ...], as_of: date) -> dict[str, TeamLines]:
+    """Recent lines and power-play units for the given teams (see src/puck/linemates.py)."""
+    return build_team_lines(nhl_client(), set(teams), as_of)
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def load_game_points(skater_ids: tuple[int, ...], goalie_ids: tuple[int, ...], start: date, end: date) -> pd.DataFrame:
+    """Fantasy points my players actually scored in each game between two dates."""
+    return game_points(nhl_client(), list(skater_ids), list(goalie_ids), start, end)
 
 
 @st.cache_data(ttl=6 * 3600, show_spinner=False)

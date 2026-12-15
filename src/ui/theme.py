@@ -109,6 +109,11 @@ def _rink_svg() -> str:
 
 RINK_URI = _rink_svg()
 
+# Week at a glance boxes: container key used as a CSS hook, and the minimum box height
+# (tall enough for a value plus a delta line, e.g. Projected Total Points' vs-projection).
+WEEK_TILES_KEY = "week-tiles"
+WEEK_TILE_MIN_HEIGHT = "8.4rem"
+
 CSS = f"""
 <style>
   .cb-hero {{
@@ -133,6 +138,8 @@ CSS = f"""
     padding: 14px 16px;
   }}
   [data-testid="stMetricLabel"] p {{ color: {TEXT_MUTED}; }}
+  /* Week at a glance: every box as tall as one with a delta line, so both rows match. */
+  .st-key-{WEEK_TILES_KEY} [data-testid="stMetric"] {{ min-height: {WEEK_TILE_MIN_HEIGHT}; }}
   [data-testid="stSidebar"] {{ border-right: 1px solid {BORDER}; }}
   h1, h2, h3 {{ letter-spacing: -0.01em; }}
   .cb-eyebrow {{
