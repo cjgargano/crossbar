@@ -2,27 +2,28 @@
 
 Three sources are used:
 
-* ``api-web.nhle.com/v1``: schedules, rosters, standings, boxscores.
-* ``api.nhle.com/stats/rest/en``: bulk stat "reports" that total any date range for
-  every player in one paged query (this is what makes rolling form windows, last
-  7/14/30 days, cheap to compute), plus per-game shift charts.
+* ``api-web.nhle.com/v1``: schedules, rosters, standings, and per-game boxscores and
+  play-by-play (the raw material for the local game store, src/core/game_store.py).
+* ``api.nhle.com/stats/rest/en``: per-game shift charts. (Its stat "reports" stopped
+  answering filtered queries in December 2026, which is why CROSSBAR now totals
+  per-game data itself.)
 * ``www.nhl.com/scores/htmlreports``: printable game reports, used for shifts when the
   shift-chart API has no data for a game.
 
 The APIs are public but undocumented, so field names can change between seasons.
-Responses are cached under ``data/cache/nhl/``.
+Responses are cached under ``data/cache/nhl/`` (the game store bypasses this cache so
+raw game feeds aren't kept).
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 import time
 from datetime import date, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 import pandas as pd
 import requests
@@ -34,7 +35,6 @@ logger = logging.getLogger(__name__)
 WEB_BASE = "https://api-web.nhle.com/v1"
 STATS_BASE = "https://api.nhle.com/stats/rest/en"
 REPORT_BASE = "https://www.nhl.com/scores/htmlreports"  # printable game reports (HTML)
-PAGE_SIZE = 100  # the stats API caps every page at 100 rows
 SHIFT_COLUMNS = ["player_id", "name", "team", "period", "start_s", "end_s"]
 
 REGULAR_SEASON = 2
@@ -47,9 +47,6 @@ TTL_ROSTER = 12 * 3600.0
 TTL_STATS = 6 * 3600.0
 
 RETRY_STATUSES = {429, 500, 502, 503, 504}
-
-Entity = Literal["skater", "goalie"]
-
 
 class _CellCollector(HTMLParser):
     """Collects the text of every innermost <td>, flagging player-heading cells."""
@@ -196,11 +193,6 @@ class NHLClient:
             time.sleep(2 ** attempt)
         raise RuntimeError(f"NHL API request failed after {self.retries} attempts: {url}") from last_exc
 
-    @staticmethod
-    def _stats_ttl(end: date) -> float | None:
-        """Windows that ended a few days ago are effectively final; cache them forever."""
-        return None if end <= date.today() - timedelta(days=3) else TTL_STATS
-
     # ------------------------------------------------------------------ schedule
 
     def schedule_week(self, day: date, *, refresh: bool = False) -> dict[str, Any]:
@@ -293,6 +285,15 @@ class NHLClient:
         """Raw boxscore for one game (includes each player's position in that game)."""
         return self._get_json(f"{WEB_BASE}/gamecenter/{game_id}/boxscore", ttl=self._game_ttl(game_date))
 
+    def play_by_play(self, game_id: int, game_date: date | None = None) -> dict[str, Any]:
+        """Raw play-by-play for one game: every event (goals with assists and the skaters on
+        the ice, faceoffs, hits, penalties ...) plus full player names in ``rosterSpots``."""
+        return self._get_json(f"{WEB_BASE}/gamecenter/{game_id}/play-by-play", ttl=self._game_ttl(game_date))
+
+    def club_stats(self, team: str, season_id: int, game_type: int = REGULAR_SEASON) -> dict[str, Any]:
+        """A team's season totals per player (skaters and goalies). Used to check the game store."""
+        return self._get_json(f"{WEB_BASE}/club-stats/{team}/{season_id}/{game_type}", ttl=TTL_STATS)
+
     def shift_chart(self, game_id: int, game_date: date | None = None) -> pd.DataFrame:
         """Every player shift in one game.
 
@@ -360,90 +361,3 @@ class NHLClient:
         if shifts.empty:
             shifts = self.shift_report(game_id, game_date)
         return shifts
-
-    # ------------------------------------------------------------------ stats reports
-
-    def team_season_summary(self, season_id: int, *, game_type: int = REGULAR_SEASON) -> pd.DataFrame:
-        """Season-to-date team summary (one row per team, with ``teamId``).
-
-        Note: date-range (aggregated) team queries omit team IDs, so team context is
-        season-level rather than windowed.
-        """
-        data = self._get_json(
-            f"{STATS_BASE}/team/summary",
-            {"isAggregate": "false", "isGame": "false", "limit": PAGE_SIZE,
-             "cayenneExp": f"seasonId={season_id} and gameTypeId={game_type}"},
-            ttl=TTL_STATS,
-        )
-        return pd.DataFrame(data.get("data", []))
-
-    def player_game_stats(self, entity: Entity, report: str, start: date, end: date,
-                          player_ids: list[int], *, game_type: int = REGULAR_SEASON) -> pd.DataFrame:
-        """Per-game rows (one per player per game) from a stats report, for chosen players only.
-
-        Same reports as :meth:`stats_report`, but not totalled: each row is one game,
-        with ``gameId`` and ``gameDate``. Filtering to a handful of players keeps this to
-        a single request per report.
-        """
-        if end < start or not player_ids:
-            return pd.DataFrame()
-        ids = ",".join(str(i) for i in sorted(set(player_ids)))
-        base = {
-            "isAggregate": "false",
-            "isGame": "true",
-            "sort": json.dumps([{"property": "playerId", "direction": "ASC"},
-                                {"property": "gameId", "direction": "ASC"}]),
-            "limit": PAGE_SIZE,
-            "cayenneExp": (f'gameDate>="{start.isoformat()}" and gameDate<="{end.isoformat()}" '
-                           f"and gameTypeId={game_type} and playerId in ({ids})"),
-        }
-        rows: list[dict[str, Any]] = []
-        offset = 0
-        while True:
-            page = self._get_json(f"{STATS_BASE}/{entity}/{report}", {**base, "start": offset},
-                                  ttl=self._stats_ttl(end))
-            data = page.get("data", [])
-            rows.extend(data)
-            offset += PAGE_SIZE
-            if not data or offset >= page.get("total", 0):
-                break
-        return pd.DataFrame(rows)
-
-    def stats_report(self, entity: Entity, report: str, start: date, end: date, *,
-                     game_type: int = REGULAR_SEASON, refresh: bool = False) -> pd.DataFrame:
-        """Totals for every skater/goalie/team over a date range, from one stats report.
-
-        Args:
-            entity: ``"skater"`` or ``"goalie"`` (team rows from this query lack IDs;
-                use :meth:`team_season_summary` for teams).
-            report: Report name, e.g. ``"summary"``, ``"realtime"``, ``"faceoffwins"``,
-                ``"powerplay"`` (skaters) or ``"summary"`` (goalies/teams).
-            start: First game date (inclusive).
-            end: Last game date (inclusive).
-            game_type: 2 = regular season, 3 = playoffs.
-
-        Returns:
-            One row per player (or team) with the report's raw columns.
-        """
-        if end < start:
-            return pd.DataFrame()
-        url = f"{STATS_BASE}/{entity}/{report}"
-        base = {
-            "isAggregate": "true",
-            "isGame": "true",
-            # A stable sort on a unique key keeps paging from skipping/duplicating rows.
-            "sort": json.dumps([{"property": "playerId", "direction": "ASC"}]),
-            "limit": PAGE_SIZE,
-            "cayenneExp": (f'gameDate>="{start.isoformat()}" and gameDate<="{end.isoformat()}" '
-                           f"and gameTypeId={game_type}"),
-        }
-        rows: list[dict[str, Any]] = []
-        offset = 0
-        while True:
-            page = self._get_json(url, {**base, "start": offset}, ttl=self._stats_ttl(end), refresh=refresh)
-            data = page.get("data", [])
-            rows.extend(data)
-            offset += PAGE_SIZE
-            if not data or offset >= page.get("total", 0):
-                break
-        return pd.DataFrame(rows)

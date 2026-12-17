@@ -7,6 +7,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
+from src.core.game_store import GameStore
 from src.core.nhl_client import NHLClient
 from src.puck.matchups import team_context
 from src.puck.player_form import build_goalie_form, build_skater_form
@@ -40,22 +41,26 @@ class WeeklySnapshot:
     goalies: pd.DataFrame
 
 
-def build_snapshot(client: NHLClient, target: date, as_of: date | None = None) -> WeeklySnapshot:
+def build_snapshot(client: NHLClient, target: date, as_of: date | None = None,
+                   store: GameStore | None = None) -> WeeklySnapshot:
     """Build the snapshot for the fantasy week containing ``target``.
 
     Args:
         client: NHL API client.
         target: Any date inside the fantasy week to plan.
         as_of: Form cut-off (defaults to today, capped at ``target``'s week end).
+        store: Local game store with the season's games (see :mod:`src.core.game_store`);
+            bring it up to date first with :meth:`GameStore.update`.
     """
+    store = store or GameStore()
     week_start, week_end = fantasy_week(target)
     as_of = min(as_of or date.today(), week_end + timedelta(days=1))
 
     sched = client.schedule(week_start, week_end)
-    teams = team_context(client, as_of)
+    teams = team_context(client, as_of, store)
     outlook = team_week_outlook(sched, week_start, week_end, team_context=teams)
-    skaters = skater_week_projection(build_skater_form(client, as_of), outlook)
-    goalies = goalie_week_projection(build_goalie_form(client, as_of), outlook)
+    skaters = skater_week_projection(build_skater_form(client, as_of, store=store), outlook)
+    goalies = goalie_week_projection(build_goalie_form(client, as_of, store=store), outlook)
 
     return WeeklySnapshot(
         week_start=week_start,

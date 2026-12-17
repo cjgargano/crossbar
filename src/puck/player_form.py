@@ -17,22 +17,10 @@ from datetime import date, timedelta
 import numpy as np
 import pandas as pd
 
+from src.core.game_store import GameStore
 from src.core.nhl_client import NHLClient
 from src.puck.schedule import team_games
 from src.puck.scoring import LEAGUE_SCORING, LeagueScoring
-
-# Stats-API column -> CROSSBAR column, per skater report.
-SKATER_REPORTS: dict[str, dict[str, str]] = {
-    "summary": {
-        "skaterFullName": "name", "positionCode": "pos", "gamesPlayed": "GP",
-        "goals": "G", "assists": "A", "points": "P", "plusMinus": "PM",
-        "penaltyMinutes": "PIM", "ppPoints": "PPP", "shPoints": "SHP",
-        "shots": "SOG", "gameWinningGoals": "GWG", "timeOnIcePerGame": "toi_sec",
-    },
-    "realtime": {"hits": "HIT", "blockedShots": "BLK"},
-    "faceoffwins": {"totalFaceoffWins": "FW"},
-    "powerplay": {"ppTimeOnIcePerGame": "pp_toi_sec", "ppTimeOnIcePctPerGame": "pp_share"},
-}
 
 SKATER_STATS = ("G", "A", "P", "PM", "PIM", "PPP", "SHP", "SOG", "GWG", "HIT", "BLK", "FW")
 OFFENSE_STATS = ("G", "A", "P", "PM", "PPP", "SHP", "GWG")  # stats that track team scoring
@@ -80,44 +68,55 @@ def _blend(out: pd.DataFrame, weights: dict[str, float] = BLEND_WEIGHTS) -> pd.S
     return num / den.replace(0, np.nan)
 
 
+def _empty_window(columns: list[str]) -> pd.DataFrame:
+    """A window with no games: the usual columns, no rows (e.g. the first days of a season)."""
+    return pd.DataFrame(columns=columns, index=pd.Index([], name="player_id", dtype="int64"))
+
+
+def _safe_ratio(num: pd.Series, den: pd.Series) -> pd.Series:
+    """num / den, blank where den is zero or missing."""
+    return num / den.where(den > 0)
+
+
 # ---------------------------------------------------------------------- skaters
 
-def skater_window(client: NHLClient, start: date, end: date) -> pd.DataFrame:
-    """Merged skater totals for a date range, indexed by player_id.
+def skater_window(store: GameStore, start: date, end: date) -> pd.DataFrame:
+    """Skater totals for a date range from the local game store, indexed by player_id.
 
-    Includes name, pos, GP, every stat total, per-game rates (``<stat>_pg``),
-    TOI and PP TOI in minutes per game, and PP share (fraction of team PP time).
+    Includes name, pos, GP, every stat total, per-game rates (``<stat>_pg``), TOI and
+    PP TOI in minutes per game, and PP share (his power-play time as a fraction of his
+    team's power-play time in the games he played).
     """
-    frames = []
-    for report, mapping in SKATER_REPORTS.items():
-        raw = client.stats_report("skater", report, start, end)
-        if raw.empty:
-            if report == "summary":
-                return pd.DataFrame()
-            continue
-        keep = {k: v for k, v in mapping.items() if k in raw.columns}
-        frames.append(raw.set_index("playerId")[list(keep)].rename(columns=keep))
-
-    df = frames[0].join(frames[1:], how="left") if len(frames) > 1 else frames[0]
+    games = store.skaters(start, end)
+    if games.empty:
+        return _empty_window(["name", "pos", "GP", *SKATER_STATS, *[f"{c}_pg" for c in SKATER_STATS],
+                              "toi", "pp_toi", "pp_share"])
+    games = games.sort_values("date")
+    g = games.groupby("player_id")
+    df = g[list(SKATER_STATS)].sum()
+    df.insert(0, "GP", g.size())
+    df.insert(0, "pos", g["pos"].last())
+    df.insert(0, "name", g["name"].last())
     df.index.name = "player_id"
-
-    for col in (*SKATER_STATS, "pp_toi_sec", "pp_share"):
-        if col not in df.columns:
-            df[col] = 0.0
-        df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0.0)
 
     gp = df["GP"].replace(0, np.nan)
     for c in SKATER_STATS:
         df[f"{c}_pg"] = df[c] / gp
-    df["toi"] = df["toi_sec"] / 60.0
-    df["pp_toi"] = df["pp_toi_sec"] / 60.0
-    return df.drop(columns=["toi_sec", "pp_toi_sec"])
+    df["toi"] = g["toi_sec"].sum() / 60.0 / gp
+    # Power-play time only exists for games with shift data; rate it over those games.
+    with_shifts = games.dropna(subset=["pp_sec"]).groupby("player_id")
+    pp_games = with_shifts.size().reindex(df.index)
+    df["pp_toi"] = with_shifts["pp_sec"].sum().reindex(df.index) / 60.0 / pp_games.replace(0, np.nan)
+    df["pp_share"] = _safe_ratio(with_shifts["pp_sec"].sum().reindex(df.index),
+                                 with_shifts["team_pp_sec"].sum().reindex(df.index))
+    return df
 
 
 def build_skater_form(
     client: NHLClient,
     as_of: date | None = None,
     *,
+    store: GameStore | None = None,
     windows: tuple[int, ...] = (7, 14, 30),
     scoring: LeagueScoring = LEAGUE_SCORING,
 ) -> pd.DataFrame:
@@ -141,7 +140,8 @@ def build_skater_form(
     as_of = as_of or date.today()
     starts, end = _window_starts(client, as_of, windows)
 
-    season = skater_window(client, starts["season"], end)
+    store = store or GameStore()
+    season = skater_window(store, starts["season"], end)
     if season.empty:
         return pd.DataFrame()
 
@@ -151,7 +151,7 @@ def build_skater_form(
 
     rate_cols = ["GP", "toi", "pp_toi", "pp_share", *[f"{c}_pg" for c in SKATER_STATS]]
     for label, start in starts.items():
-        w = season if label == "season" else skater_window(client, start, end)
+        w = season if label == "season" else skater_window(store, start, end)
         w = w.reindex(out.index)
         for col in rate_cols:
             out[f"{label}_{col}"] = w[col]
@@ -189,22 +189,18 @@ def build_skater_form(
 
 # ---------------------------------------------------------------------- goalies
 
-def goalie_window(client: NHLClient, start: date, end: date) -> pd.DataFrame:
-    """Goalie totals and rates for a date range, indexed by player_id."""
-    raw = client.stats_report("goalie", "summary", start, end)
-    if raw.empty:
-        return pd.DataFrame()
-    df = pd.DataFrame({
-        "name": raw["goalieFullName"],
-        "GP": raw["gamesPlayed"],
-        "GS": raw["gamesStarted"],
-        "W": raw["wins"],
-        "SO": raw["shutouts"],
-        "SV": raw["saves"],
-        "SA": raw["shotsAgainst"],
-        "GA": raw["goalsAgainst"],
-        "toi_sec": raw["timeOnIce"],
-    }).set_axis(raw["playerId"].rename("player_id"))
+def goalie_window(store: GameStore, start: date, end: date) -> pd.DataFrame:
+    """Goalie totals and rates for a date range from the local game store, indexed by player_id."""
+    games = store.goalies(start, end)
+    if games.empty:
+        return _empty_window(["name", "GP", "GS", "W", "SO", "SV", "SA", "GA",
+                              *[f"{c}_pg" for c in GOALIE_STATS], "SV_pct", "GAA"])
+    games = games.sort_values("date")
+    g = games.groupby("player_id")
+    df = g[["GS", "W", "SO", "SV", "SA", "GA", "toi_sec"]].sum()
+    df.insert(0, "GP", g.size())
+    df.insert(0, "name", g["name"].last())
+    df.index.name = "player_id"
     gp = df["GP"].replace(0, np.nan)
     for c in GOALIE_STATS:
         df[f"{c}_pg"] = df[c] / gp
@@ -217,6 +213,7 @@ def build_goalie_form(
     client: NHLClient,
     as_of: date | None = None,
     *,
+    store: GameStore | None = None,
     windows: tuple[int, ...] = (7, 14, 30),
     scoring: LeagueScoring = LEAGUE_SCORING,
 ) -> pd.DataFrame:
@@ -229,7 +226,8 @@ def build_goalie_form(
     as_of = as_of or date.today()
     starts, end = _window_starts(client, as_of, windows)
 
-    season = goalie_window(client, starts["season"], end)
+    store = store or GameStore()
+    season = goalie_window(store, starts["season"], end)
     if season.empty:
         return pd.DataFrame()
 
@@ -240,7 +238,7 @@ def build_goalie_form(
     tg = _completed_team_games(client, starts["season"], end)
 
     for label, start in starts.items():
-        w = season if label == "season" else goalie_window(client, start, end)
+        w = season if label == "season" else goalie_window(store, start, end)
         w = w.reindex(out.index)
         team_gp = tg[tg["date"] >= start].groupby("team").size()
         for col in ("GP", "GS", "W", "GA", "SV", "SO", "SV_pct", "GAA"):

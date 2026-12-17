@@ -9,8 +9,8 @@ Run from the project root:
 Prints the nightly slate, each team's schedule, projected fantasy points for the
 week (league scoring in src/puck/scoring.py), hot/cold skaters, power-play role
 changes and goalie projections. The same data is shown in the app's
-"NHL Trends Snapshot" page. The first run fetches a lot of data (about a minute);
-later runs use the cache in data/cache/nhl/.
+"NHL Trends Snapshot" page. Stats come from the local game store (data/games/),
+which this brings up to date first.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
+from src.core.game_store import GameStore
 from src.core.nhl_client import NHLClient
 from src.puck.snapshot import build_snapshot
 
@@ -46,8 +47,13 @@ def main() -> int:
     pd.set_option("display.max_columns", 30)
 
     target = args.date + timedelta(days=7) if args.next else args.date
-    print("Building snapshot (first run takes about a minute)...")
-    snap = build_snapshot(NHLClient(), target, as_of=min(args.date, date.today()))
+    client, store = NHLClient(), GameStore()
+    season_start, _ = client.season_dates(date.today())
+    print("Updating the local game store (first run downloads the season so far)...")
+    store.update(client, season_start, date.today() - timedelta(days=1),
+                 progress=lambda done, total, label: print(f"  {done}/{total} games", end="\r", flush=True))
+    print("Building snapshot...")
+    snap = build_snapshot(client, target, as_of=min(args.date, date.today()), store=store)
 
     section(f"Fantasy week {snap.week_start:%a %b %d} - {snap.week_end:%a %b %d}: nightly slate")
     print(snap.slate.to_string(index=False))

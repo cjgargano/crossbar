@@ -17,7 +17,7 @@ from src.puck.actuals import WeekToDate, played_nights, week_to_date
 from src.puck.lineup_optimizer import GameValuer, weekly_plan
 from src.puck.roster import MAX_HEALTHY_GOALIES, RosterPlayer, load_roster, save_roster, validate_roster
 from src.puck.snapshot import WeeklySnapshot
-from src.ui.data import current_snapshot, load_game_points, load_player_pool
+from src.ui.data import current_snapshot, game_store, load_game_points, load_player_pool
 from src.ui.theme import WEEK_TILES_KEY
 
 
@@ -84,7 +84,8 @@ def page_data() -> PageData:
         points = pd.DataFrame()
         if played:
             points = load_game_points(tuple(p.player_id for p in roster if not p.is_goalie),
-                                      tuple(p.player_id for p in roster if p.is_goalie), played[0], played[-1])
+                                      tuple(p.player_id for p in roster if p.is_goalie), played[0], played[-1],
+                                      game_store().version())
         to_date = week_to_date(roster, valuer, snap.schedule, played, points)
     else:
         nightly, summary = pd.DataFrame(), pd.DataFrame()

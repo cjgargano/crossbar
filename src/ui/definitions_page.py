@@ -54,7 +54,8 @@ def metric(name: str, where: str, body: str, formula: str | None = None, note: s
 
 def _fantasy_points() -> None:
     st.markdown("Every player's value starts from your league's **head-to-head points** scoring. "
-                "Raw stats come from the NHL's public stats API; everything on this tab is calculated from them.")
+                "Raw stats come from each completed game's NHL boxscore, play-by-play and shift chart, stored on this "
+                "computer (data/games/); everything on this tab is calculated from them.")
     c1, c2 = st.columns(2)
     with c1:
         st.markdown("**Skaters**")
@@ -90,6 +91,23 @@ def _fantasy_points() -> None:
            "**Hot** ranks skaters by Trend, highest first. **Cold** takes the 150 skaters with the best season "
            "FP/G and ranks them by Trend, lowest first, so it surfaces good players in slumps rather than fringe "
            "players. Both views require the window's minimum games and the season-games slider.")
+
+    metric("How each game's stats are counted", "Every page (the stored game data)",
+           "Most stats are read straight from the NHL's boxscore: goals, assists, +/-, hits, blocked shots, shots, "
+           "PIM, ice time, goalie saves, shots against and goals against. A few are worked out from the play-by-play "
+           "and shift chart, following the NHL's rules:\n\n"
+           "- **Power-play / shorthanded points:** each goal lists its scorer, assists and how many skaters each team "
+           "had on the ice. A point counts as PP when the scoring team had more skaters, and SH when it had fewer, "
+           "not counting an extra attacker for a pulled goalie. Shootout goals don't count.\n"
+           "- **Game-winning goal:** the winner's goal that put them one ahead of the loser's final total. None in "
+           "a shootout.\n"
+           "- **Goalie win:** the winning team's goalie who was in net for the game-winning goal (in a shootout, the "
+           "one who finished the game). **Shutout:** a goalie who played the whole game alone and allowed no goals.\n"
+           "- **Faceoff wins:** counted from each faceoff's winner.\n"
+           "- **PP share and PP opportunities:** from the shift chart, the seconds his team had more skaters with "
+           "both goalies in net; separate stretches of power play count as opportunities.",
+           note="Games are downloaded again for 3 days after they're played to pick up the NHL's stat corrections. "
+                "`python -m scripts.update_games --check` compares the stored season totals with the NHL's.")
 
 
 def _projections() -> None:

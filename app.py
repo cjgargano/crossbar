@@ -36,8 +36,10 @@ with st.sidebar:
     st.caption("CrissCross Analytics")
     st.radio("Fantasy week", list(WEEK_OPTIONS), key="week_choice", horizontal=True)
     if st.button("Refresh NHL data", icon=":material/refresh:", width="stretch",
-                 help="Clear the app's in-memory cache. Stats are re-fetched once the on-disk cache "
-                      "expires (up to 6 hours)."):
+                 help="Check for newly finished games now and re-download the last few days' games "
+                      "(to pick up stat corrections). The app also does this on its own: new games "
+                      "whenever it loads, recent games every few hours."):
+        st.session_state.force_sync = True
         st.cache_data.clear()
         st.rerun()
     st.caption("Yahoo connection: pending API approval. Rosters are entered by hand for now.")

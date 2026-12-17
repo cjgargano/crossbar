@@ -41,6 +41,24 @@ CROSSBAR is being built in three phases:
 - **Low request volume.** Responses are cached locally (`data/cache/`) and requests are throttled to keep calls to Yahoo to a minimum.
 - **Stays local.** Yahoo data is stored only on my computer. It is not published, shared, sold or used for advertising, and it is never committed to this repository.
 
+## NHL game data storage
+
+CROSSBAR keeps its own copy of every completed NHL game's stats on this computer and calculates all player and team numbers (season and last 7/14/30-day form, projections, matchups, actual points) from it. The NHL's stats API stopped answering filtered queries in December 2026, and the stored history is also the foundation for Phase 2 (BANNER).
+
+- **Where:** `data/games/<season>/` (git-ignored), e.g. `data/games/20262027/`. Four Parquet tables per season: `games` (one row per game, with when it was downloaded), `skaters` and `goalies` (one row per player per game), and `teams` (one row per team per game).
+- **What:** for each game, the NHL's boxscore (goals, assists, +/-, hits, blocks, shots, PIM, ice time, goalie saves and goals against), play-by-play (power-play and shorthanded points, game-winning goals, faceoff wins, goalie wins and shutouts) and shift chart (5-on-5 and power-play time, power-play share and opportunities). Only the calculated rows are saved, not the raw downloads.
+- **Size:** about 1 MB for half a season, a few MB for a full season.
+- **Updates are automatic:** every time the app loads it downloads any newly finished games (a few seconds on a normal day) and re-downloads games from the last 3 days, at most every 6 hours, to pick up the NHL's stat corrections. Older games are treated as final. Nothing updates while the app is closed; it catches up the next time it opens. The sidebar's **Refresh NHL data** button forces the check right away.
+- **From PowerShell** (optional), in the project folder with the virtual environment active:
+
+  ```powershell
+  python -m scripts.update_games                    # update this season without opening the app
+  python -m scripts.update_games --check            # compare stored season totals with the NHL's
+  python -m scripts.update_games --season 20252026  # download a past season (for BANNER)
+  ```
+
+- **Starting over:** delete `data/games/` and the next app load (or `update_games`) downloads the season again. The first download of a season takes about 5–10 minutes.
+
 ## Project structure
 
 ```
@@ -48,11 +66,14 @@ crossbar/
 ├── app.py                  # Streamlit dashboard (streamlit run app.py)
 ├── scripts/
 │   ├── yahoo_auth.py       # one-time Yahoo OAuth sign-in and connection check
+│   ├── update_games.py     # download completed NHL games into the local game store
 │   └── nhl_snapshot.py     # weekly slate, team schedules, player form (public NHL data)
 ├── src/
 │   ├── core/
 │   │   ├── yahoo_client.py # Yahoo Fantasy API wrapper (yfpy): auth, throttling, caching
-│   │   ├── nhl_client.py   # public NHL schedule/roster/stats API client
+│   │   ├── nhl_client.py   # public NHL API client: schedules, rosters, boxscores, play-by-play, shifts
+│   │   ├── game_store.py   # local per-game stats store (data/games/), updated automatically
+│   │   ├── strength.py     # who was on the ice each second: 5-on-5 and power-play states
 │   │   └── cache.py        # local on-disk response cache
 │   ├── puck/               # Phase 1: roster diagnostics and start/sit
 │   │   ├── schedule.py     #   heavy/light nights, games per team, off-nights

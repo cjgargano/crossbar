@@ -23,7 +23,8 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from src.core.nhl_client import NHLClient, season_id_for
+from src.core.game_store import GameStore
+from src.core.nhl_client import NHLClient
 from src.puck.scoring import LEAGUE_SCORING, LeagueScoring
 
 RECENT_DAYS = 14
@@ -48,7 +49,7 @@ def _goal_rates(sched: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame({"gp": g.size(), "gf_pg": g["gf"].mean(), "ga_pg": g["ga"].mean()})
 
 
-def team_context(client: NHLClient, as_of: date) -> pd.DataFrame:
+def team_context(client: NHLClient, as_of: date, store: GameStore | None = None) -> pd.DataFrame:
     """Per-team scoring rates and league-relative indexes (season blended with recent form).
 
     Returns:
@@ -71,17 +72,19 @@ def team_context(client: NHLClient, as_of: date) -> pd.DataFrame:
         recent_idx = rec / rec.mean()
         df[col.replace("_pg", "_index")] = (1 - RECENT_WEIGHT) * season_idx + RECENT_WEIGHT * recent_idx
 
-    # Shots and special teams (season only: the stats API's date-range team rows lack IDs).
-    summary = client.team_season_summary(season_id_for(as_of))
-    if not summary.empty:
-        id_to_abbrev = dict(zip(sched["away_id"], sched["away"])) | dict(zip(sched["home_id"], sched["home"]))
+    # Shots and special teams for the season, from the local game store.
+    tg = (store or GameStore()).teams(season_start, end)
+    if not tg.empty:
+        opp = tg[["game_id", "team", "PPG", "pp_opps"]].rename(
+            columns={"team": "opp", "PPG": "PPGA", "pp_opps": "pk_opps"})
+        tg = tg.merge(opp, on=["game_id", "opp"], how="left")
+        g = tg.groupby("team")
         extra = pd.DataFrame({
-            "team": summary["teamId"].map(id_to_abbrev),
-            "sf_pg": summary["shotsForPerGame"],
-            "sa_pg": summary["shotsAgainstPerGame"],
-            "pp_pct": summary["powerPlayPct"],
-            "pk_pct": summary["penaltyKillPct"],
-        }).dropna(subset=["team"]).set_index("team")
+            "sf_pg": g["SF"].mean(),
+            "sa_pg": g["SA"].mean(),
+            "pp_pct": g["PPG"].sum() / g["pp_opps"].sum().where(lambda x: x > 0),
+            "pk_pct": 1 - g["PPGA"].sum() / g["pk_opps"].sum().where(lambda x: x > 0),
+        })
         df = df.join(extra, how="left")
         df["sa_index"] = df["sa_pg"] / df["sa_pg"].mean()
     return df.round(3)

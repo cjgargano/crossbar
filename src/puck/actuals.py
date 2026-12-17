@@ -16,13 +16,10 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from src.core.nhl_client import NHLClient
+from src.core.game_store import GameStore
 from src.puck.lineup_optimizer import GameValuer, weekly_plan
-from src.puck.player_form import SKATER_REPORTS
 from src.puck.roster import STARTING_SLOTS, RosterPlayer
 from src.puck.scoring import LEAGUE_SCORING, LeagueScoring
-
-GOALIE_SUMMARY = {"wins": "W", "goalsAgainst": "GA", "saves": "SV", "shutouts": "SO"}
 
 # The vs-projection indicator is "close" (yellow) within this margin: 5% of the points
 # projected for the nights played, but never less than 2 points.
@@ -30,23 +27,7 @@ CLOSE_SHARE = 0.05
 CLOSE_MIN_POINTS = 2.0
 
 
-def _per_game(client: NHLClient, entity: str, reports: dict[str, dict[str, str]],
-              start: date, end: date, player_ids: list[int]) -> pd.DataFrame:
-    """Merged per-game stat rows for the given reports, indexed by (player_id, date)."""
-    merged: pd.DataFrame | None = None
-    for report, mapping in reports.items():
-        raw = client.player_game_stats(entity, report, start, end, player_ids)
-        if raw.empty:
-            continue
-        keep = {k: v for k, v in mapping.items() if k in raw.columns}
-        df = raw[["playerId", "gameDate", *keep]].rename(columns={"playerId": "player_id", **keep})
-        df["date"] = pd.to_datetime(df.pop("gameDate")).dt.date
-        df = df.set_index(["player_id", "date"])
-        merged = df if merged is None else merged.join(df, how="outer")
-    return merged if merged is not None else pd.DataFrame()
-
-
-def game_points(client: NHLClient, skater_ids: list[int], goalie_ids: list[int], start: date, end: date,
+def game_points(store: GameStore, skater_ids: list[int], goalie_ids: list[int], start: date, end: date,
                 scoring: LeagueScoring = LEAGUE_SCORING) -> pd.DataFrame:
     """Fantasy points the given players actually scored in each game between two dates.
 
@@ -57,24 +38,18 @@ def game_points(client: NHLClient, skater_ids: list[int], goalie_ids: list[int],
     if end < start:
         return pd.DataFrame(columns=cols)
     frames = []
-
-    # Only the reports that hold a stat the league scores.
-    needed = {r: {k: v for k, v in m.items() if v in scoring.skater} for r, m in SKATER_REPORTS.items()}
-    needed = {r: m for r, m in needed.items() if m}
-    sk = _per_game(client, "skater", needed, start, end, skater_ids)
+    sk = store.skaters(start, end)
     if not sk.empty:
-        sk = sk.reindex(columns=list(scoring.skater)).apply(pd.to_numeric, errors="coerce").fillna(0.0)
-        frames.append(scoring.skater_fp(sk).rename("fp"))
-
-    gk = _per_game(client, "goalie", {"summary": GOALIE_SUMMARY}, start, end, goalie_ids)
+        sk = sk[sk["player_id"].isin(skater_ids)]
+        frames.append(sk[["player_id", "date"]].assign(fp=scoring.skater_fp(sk)))
+    gk = store.goalies(start, end)
     if not gk.empty:
-        gk = gk.reindex(columns=list(scoring.goalie)).apply(pd.to_numeric, errors="coerce").fillna(0.0)
-        frames.append(scoring.goalie_fp(gk).rename("fp"))
-
+        gk = gk[gk["player_id"].isin(goalie_ids)]
+        frames.append(gk[["player_id", "date"]].assign(fp=scoring.goalie_fp(gk)))
+    frames = [f for f in frames if not f.empty]
     if not frames:
         return pd.DataFrame(columns=cols)
-    out = pd.concat(frames).reset_index()
-    return out.groupby(["player_id", "date"], as_index=False)["fp"].sum()
+    return pd.concat(frames).groupby(["player_id", "date"], as_index=False)["fp"].sum()
 
 
 @dataclass

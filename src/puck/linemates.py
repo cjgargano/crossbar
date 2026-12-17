@@ -30,6 +30,7 @@ import numpy as np
 import pandas as pd
 
 from src.core.nhl_client import NHLClient
+from src.core.strength import on_ice_states
 from src.puck.schedule import team_games
 
 logger = logging.getLogger(__name__)
@@ -80,31 +81,15 @@ def game_together(game_id: int, shifts: pd.DataFrame, positions: dict[int, tuple
     Returns:
         ``None`` if the game has no usable shift data (e.g. not published yet).
     """
-    shifts = shifts[shifts["player_id"].isin(positions)]
-    if shifts.empty:
+    state = on_ice_states(shifts, positions)
+    if state is None:
         return None
-    ids = sorted(shifts["player_id"].unique())
-    row = {pid: i for i, pid in enumerate(ids)}
-    length = int(shifts["end_s"].max())
-    on_ice = np.zeros((len(ids), length), dtype=bool)
-    for s in shifts.itertuples():
-        on_ice[row[s.player_id], s.start_s:s.end_s] = True
-
-    team_of = np.array([positions[p][0] for p in ids])
-    group_of = np.array([positions[p][1] for p in ids])
-    teams = list(dict.fromkeys(team_of))
-    if len(teams) != 2:
-        return None
-    skaters = {t: on_ice[(team_of == t) & (group_of != "G")].sum(axis=0) for t in teams}
-    goalie_in = {t: on_ice[(team_of == t) & (group_of == "G")].any(axis=0) for t in teams}
-    both_goalies = goalie_in[teams[0]] & goalie_in[teams[1]]
-    even = both_goalies & (skaters[teams[0]] == 5) & (skaters[teams[1]] == 5)
+    ids, on_ice, even = state.ids, state.on_ice, state.even
 
     pair_frames, time_rows = [], []
-    for t in teams:
-        opp = teams[1] if t == teams[0] else teams[0]
-        power_play = both_goalies & (skaters[t] > skaters[opp]) & (skaters[opp] >= 3)
-        idx = np.flatnonzero((team_of == t) & (group_of != "G"))
+    for t in state.teams:
+        power_play = state.power_play[t]
+        idx = state.rows(t)
         x = on_ice[idx].astype(np.float32)
         es = x[:, even] @ x[:, even].T
         pp = x[:, power_play] @ x[:, power_play].T
@@ -122,7 +107,7 @@ def game_together(game_id: int, shifts: pd.DataFrame, positions: dict[int, tuple
     pairs = pairs[(pairs["es_s"] > 0) | (pairs["pp_s"] > 0)]
     names = shifts.drop_duplicates("player_id").set_index("player_id")["name"]
     players = pd.DataFrame({"player_id": ids, "name": [names.get(p, "") for p in ids],
-                            "team": team_of, "group": group_of})
+                            "team": state.team_of, "group": state.group_of})
     return GameTogether(game_id, pairs, pd.DataFrame(time_rows), players)
 
 

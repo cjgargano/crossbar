@@ -2,6 +2,11 @@
 
 Streamlit reruns the script on every interaction, so expensive NHL fetches are wrapped
 in ``st.cache_data`` (in memory, per server process) on top of the on-disk API cache.
+
+Player and team stats come from the local game store (``data/games/``). Each page load
+first downloads any newly completed games (and re-checks the last few days for stat
+corrections, at most every few hours); loaders that read the store take its version
+as an argument, so their cached results refresh whenever the store changes.
 """
 
 from __future__ import annotations
@@ -11,6 +16,7 @@ from datetime import date, timedelta
 import pandas as pd
 import streamlit as st
 
+from src.core.game_store import GameStore
 from src.core.nhl_client import NHLClient
 from src.puck.actuals import game_points
 from src.puck.linemates import TeamLines, build_team_lines
@@ -23,7 +29,7 @@ COMPARE_WINDOWS = {"Last 7 days": 7, "Last 14 days": 14, "Last 30 days": 30}
 DEFAULT_WINDOW = "Last 14 days"
 
 # Bump when WeeklySnapshot's contents change so a running app drops stale cached copies.
-SNAPSHOT_VERSION = 6
+SNAPSHOT_VERSION = 7
 
 
 @st.cache_resource
@@ -31,9 +37,37 @@ def nhl_client() -> NHLClient:
     return NHLClient()
 
 
+@st.cache_resource
+def game_store() -> GameStore:
+    return GameStore()
+
+
+def sync_games() -> float:
+    """Download newly completed games (with a progress bar) and return the store's version.
+
+    Cheap when nothing is new: it checks the cached schedule against the store's index.
+    The sidebar's Refresh button sets ``force_sync`` to re-check the last few days now.
+    """
+    store, client = game_store(), nhl_client()
+    force = st.session_state.pop("force_sync", False)
+    today = date.today()
+    season_start, _ = client.season_dates(today)
+    end = today - timedelta(days=1)
+    if end >= season_start and not store.pending(client, season_start, end, force=force).empty:
+        bar = st.progress(0.0, text="Checking for new NHL games...")
+
+        def progress(done: int, total: int, label: str) -> None:
+            bar.progress(done / total, text=f"Downloading NHL games: {done} / {total} ({label})")
+
+        store.update(client, season_start, end, force=force, progress=progress)
+        bar.empty()
+    return store.version()
+
+
 @st.cache_data(ttl=3600, show_spinner=False)
-def load_snapshot(target: date, as_of: date, version: int = SNAPSHOT_VERSION) -> WeeklySnapshot:
-    return build_snapshot(nhl_client(), target, as_of=as_of)
+def load_snapshot(target: date, as_of: date, version: int = SNAPSHOT_VERSION,
+                  store_version: float = 0.0) -> WeeklySnapshot:
+    return build_snapshot(nhl_client(), target, as_of=as_of, store=game_store())
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -43,9 +77,10 @@ def load_team_lines(teams: tuple[str, ...], as_of: date) -> dict[str, TeamLines]
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def load_game_points(skater_ids: tuple[int, ...], goalie_ids: tuple[int, ...], start: date, end: date) -> pd.DataFrame:
+def load_game_points(skater_ids: tuple[int, ...], goalie_ids: tuple[int, ...], start: date, end: date,
+                     store_version: float = 0.0) -> pd.DataFrame:
     """Fantasy points my players actually scored in each game between two dates."""
-    return game_points(nhl_client(), list(skater_ids), list(goalie_ids), start, end)
+    return game_points(game_store(), list(skater_ids), list(goalie_ids), start, end)
 
 
 @st.cache_data(ttl=6 * 3600, show_spinner=False)
@@ -61,6 +96,7 @@ def selected_target() -> date:
 
 
 def current_snapshot() -> WeeklySnapshot:
-    """Snapshot for the sidebar-selected week, with a spinner on first load."""
-    with st.spinner("Fetching NHL schedules and stats (the first load takes about a minute)..."):
-        return load_snapshot(selected_target(), date.today(), SNAPSHOT_VERSION)
+    """Snapshot for the sidebar-selected week (after bringing the game store up to date)."""
+    store_version = sync_games()
+    with st.spinner("Loading NHL schedules and stats..."):
+        return load_snapshot(selected_target(), date.today(), SNAPSHOT_VERSION, store_version)
