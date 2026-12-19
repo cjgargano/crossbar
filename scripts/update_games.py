@@ -35,6 +35,24 @@ def season_bounds(client: NHLClient, season: int) -> tuple[date, date]:
     return client.season_dates(date(start_year, 12, 1))
 
 
+def _merge_duplicates(players: list[dict]) -> list[dict]:
+    """The NHL sometimes lists a skater twice for one team (e.g. after a position change):
+    add the rows together (faceoff % weighted by games, close enough for a check)."""
+    merged: dict[int, dict] = {}
+    for p in players:
+        m = merged.get(p["playerId"])
+        if m is None:
+            merged[p["playerId"]] = dict(p)
+            continue
+        gp = m["gamesPlayed"] + p["gamesPlayed"]
+        m["faceoffWinPctg"] = ((m.get("faceoffWinPctg") or 0) * m["gamesPlayed"]
+                               + (p.get("faceoffWinPctg") or 0) * p["gamesPlayed"]) / max(gp, 1)
+        for k in ("gamesPlayed", "goals", "assists", "plusMinus", "gameWinningGoals", "shots", "penaltyMinutes",
+                  "powerPlayGoals"):
+            m[k] = m.get(k, 0) + p.get(k, 0)
+    return list(merged.values())
+
+
 def check_totals(client: NHLClient, store: GameStore, season: int) -> int:
     """Compare stored season totals with the NHL's per-team totals; returns the number of mismatches.
 
@@ -54,6 +72,7 @@ def check_totals(client: NHLClient, store: GameStore, season: int) -> int:
     rows = []
     for team in sorted(sk["team"].unique()):
         data = client.club_stats(team, season)
+        data = {"skaters": _merge_duplicates(data.get("skaters", [])), "goalies": data.get("goalies", [])}
         for p in data.get("skaters", []):
             key = (team, p["playerId"])
             nhl = {"GP": p["gamesPlayed"], "G": p["goals"], "A": p["assists"], "PM": p["plusMinus"],
