@@ -43,21 +43,32 @@ CROSSBAR is being built in three phases:
 
 ## NHL game data storage
 
-CROSSBAR keeps its own copy of every completed NHL game's stats on this computer and calculates all player and team numbers (season and last 7/14/30-day form, projections, matchups, actual points) from it. The NHL's stats API stopped answering filtered queries in December 2026, and the stored history is also the foundation for Phase 2 (BANNER).
+CROSSBAR keeps its own copy of every completed NHL game's stats on this computer and calculates all player and team numbers (season and last 7/14/30-day form, projections, matchups, actual points) from it. The NHL's stats API stopped answering filtered queries in December 2026, and the stored history is also the foundation for Phase 2 (BANNER) and Phase 3 (SNIPE). Stored so far: 2024-25, 2025-26 and the current season.
 
-- **Where:** `data/games/<season>/` (git-ignored), e.g. `data/games/20262027/`. Four Parquet tables per season: `games` (one row per game, with when it was downloaded), `skaters` and `goalies` (one row per player per game), and `teams` (one row per team per game).
-- **What:** for each game, the NHL's boxscore (goals, assists, +/-, hits, blocks, shots, PIM, ice time, goalie saves and goals against), play-by-play (power-play and shorthanded points, game-winning goals, faceoff wins, goalie wins and shutouts) and shift chart (5-on-5 and power-play time, power-play share and opportunities). Only the calculated rows are saved, not the raw downloads.
-- **Size:** about 1 MB for half a season, a few MB for a full season.
+- **Where:** `data/games/<season>/` (git-ignored), e.g. `data/games/20262027/`. Five Parquet tables per season:
+  - `games`: one row per game, with when it was downloaded.
+  - `skaters`: one row per player per game. Boxscore stats, power-play and shorthanded points, game-winning goals, faceoffs taken and won, ice time (total, 5-on-5, power play), individual shot attempts (`iCF` all attempts, `iFF` unblocked, `MISS`, `BLKD` his attempts blocked, `iHDCF` high-danger), and on-ice 5-on-5 attempts for/against: Corsi (`CF_5v5`/`CA_5v5`), Fenwick (`FF`/`FA`), shots (`SF`/`SA`), goals (`GF`/`GA`) and high-danger (`HDCF`/`HDCA`).
+  - `goalies`: one row per goalie per game. Starts, wins, shutouts, saves and goals against, by strength, and shots/goals faced by danger level (`hd_`, `md_`, `ld_` `SA`/`GA`).
+  - `teams`: one row per team per game. Goals, shots, power play, and Corsi / Fenwick / high-danger for and against (all situations and 5-on-5).
+  - `shots`: one row per shot attempt (about 150,000 a season): shooter, goalie, blocker, result, shot type, rink location (normalised so the shooter attacks toward +x), distance and angle to the net, danger level, rebound and rush flags, and game state (5v5, PP, SH, EV, empty net). Danger levels are defined in [src/core/shots.py](src/core/shots.py).
+- **Raw downloads:** each game's three NHL responses (boxscore, play-by-play, shift chart) are also kept, gzipped, in `data/raw/<season>/` (about 60 KB a game, roughly 80 MB a season). When the parser learns a new stat, `--rebuild` re-reads them in a minute or two instead of downloading everything again.
+- **Size:** about 3 MB of tables per full season, plus the raw archive.
 - **Updates are automatic:** every time the app loads it downloads any newly finished games (a few seconds on a normal day) and re-downloads games from the last 3 days, at most every 6 hours, to pick up the NHL's stat corrections. Older games are treated as final. Nothing updates while the app is closed; it catches up the next time it opens. The sidebar's **Refresh NHL data** button forces the check right away.
 - **From PowerShell** (optional), in the project folder with the virtual environment active:
 
   ```powershell
   python -m scripts.update_games                    # update this season without opening the app
   python -m scripts.update_games --check            # compare stored season totals with the NHL's
-  python -m scripts.update_games --season 20252026  # download a past season (for BANNER)
+  python -m scripts.update_games --season 20252026  # download a past season
+  python -m scripts.update_games --rebuild          # re-parse stored games from data/raw (no download)
   ```
 
-- **Starting over:** delete `data/games/` and the next app load (or `update_games`) downloads the season again. The first download of a season takes about 5–10 minutes.
+- **When the parser changes:** each stored game remembers which version of the parser produced it. After an upgrade, the next update re-parses older games from `data/raw/` (or downloads them again if they aren't archived).
+- **Starting over:** delete `data/games/` (and `data/raw/` for a full re-download) and the next app load (or `update_games`) downloads the season again. The first download of a season takes about 20 minutes.
+
+### Absence history (SNIPE)
+
+The NHL feeds have no injury data, so [src/snipe/absences.py](src/snipe/absences.py) works out each skater's absences from the stored games: stretches of team games he didn't play, with a best guess at why (`injury`, `scratch` or `unclear`), whether he left the game before it early, and per-season flags for a significant injury (10+ games) and nagging injuries (3+ short absences). It's calculated on demand, not stored, and can't tell an injury from a suspension or illness. Goalies aren't included.
 
 ## Project structure
 
@@ -74,6 +85,7 @@ crossbar/
 │   │   ├── nhl_client.py   # public NHL API client: schedules, rosters, boxscores, play-by-play, shifts
 │   │   ├── game_store.py   # local per-game stats store (data/games/), updated automatically
 │   │   ├── strength.py     # who was on the ice each second: 5-on-5 and power-play states
+│   │   ├── shots.py        # shot attempts: location, danger, game state, Corsi/Fenwick counts
 │   │   └── cache.py        # local on-disk response cache
 │   ├── puck/               # Phase 1: roster diagnostics and start/sit
 │   │   ├── schedule.py     #   heavy/light nights, games per team, off-nights
@@ -88,6 +100,7 @@ crossbar/
 │   ├── ui/                 # Streamlit pages (Team Profile, Lineup, NHL Trends Snapshot), theme
 │   ├── banner/             # Phase 2: league history
 │   └── snipe/              # Phase 3: predictive models
+│       └── absences.py     #   absence history (likely injuries) from the game store
 ├── .env.example            # template for local credentials
 └── requirements.txt
 ```

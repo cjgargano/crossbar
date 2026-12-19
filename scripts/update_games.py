@@ -7,9 +7,12 @@ app, or to download a past season for BANNER. Run from the project root:
     python -m scripts.update_games --force          # also re-fetch the last few days now
     python -m scripts.update_games --season 20252026
     python -m scripts.update_games --check          # compare season totals with the NHL's
+    python -m scripts.update_games --rebuild        # re-parse stored games from data/raw (no download)
 
 Each game takes three requests (boxscore, play-by-play, shift chart), so a full
-season's first download takes several minutes; after that only new games are fetched.
+season's first download takes about 20 minutes; after that only new games are fetched.
+The raw responses are archived in data/raw/, so ``--rebuild`` can pull new stats out
+of past games (after the parser changes) in a minute or two without downloading.
 """
 
 from __future__ import annotations
@@ -42,7 +45,8 @@ def check_totals(client: NHLClient, store: GameStore, season: int) -> int:
     if sk.empty:
         print("Nothing stored for that season yet.")
         return 0
-    mine_sk = sk.groupby(["team", "player_id"])[["G", "A", "PM", "GWG", "SOG", "PIM", "PPG_box"]].sum()
+    sk_cols = ["G", "A", "PM", "GWG", "SOG", "PIM", "PPG_box"] + [c for c in ("FW", "FO") if c in sk]
+    mine_sk = sk.groupby(["team", "player_id"])[sk_cols].sum()
     mine_sk["GP"] = sk.groupby(["team", "player_id"]).size()
     mine_gk = gk.groupby(["team", "player_id"])[["W", "SO", "GA", "SV", "SA"]].sum()
     mine_gk["GP"] = gk.groupby(["team", "player_id"]).size()
@@ -61,6 +65,13 @@ def check_totals(client: NHLClient, store: GameStore, season: int) -> int:
                 if got != val:
                     rows.append({"team": team, "player": f'{p["firstName"]["default"]} {p["lastName"]["default"]}',
                                  "stat": stat, "nhl": val, "store": got})
+            # Faceoff win % (the NHL publishes the percentage, not faceoffs taken).
+            if ours is not None and "FO" in ours and ours["FO"] > 0:
+                pct = float(ours["FW"]) / float(ours["FO"])
+                if abs(pct - float(p.get("faceoffWinPctg") or 0)) > 0.0005:
+                    rows.append({"team": team, "player": f'{p["firstName"]["default"]} {p["lastName"]["default"]}',
+                                 "stat": "FO%", "nhl": round(float(p.get("faceoffWinPctg") or 0), 4),
+                                 "store": round(pct, 4)})
         for p in data.get("goalies", []):
             key = (team, p["playerId"])
             nhl = {"GP": p["gamesPlayed"], "W": p["wins"], "SO": p["shutouts"], "GA": p["goalsAgainst"],
@@ -87,6 +98,8 @@ def main() -> int:
     parser.add_argument("--season", type=int, help="Season ID, e.g. 20252026 (default: the current season).")
     parser.add_argument("--force", action="store_true", help="Re-fetch the last few days' games now.")
     parser.add_argument("--check", action="store_true", help="Compare stored totals with the NHL's season totals.")
+    parser.add_argument("--rebuild", action="store_true",
+                        help="Re-parse the season's stored games from the raw archive instead of downloading.")
     args = parser.parse_args()
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
 
@@ -105,7 +118,13 @@ def main() -> int:
                   flush=True)
 
     print(f"Season {season}: games {start} to {end}")
-    result = store.update(client, start, end, force=args.force, progress=progress)
+    if args.rebuild:
+        result = store.rebuild(season, progress=progress)
+        if result.failed:
+            print(f"{len(result.failed)} games aren't in the raw archive; run without --rebuild to download them.")
+            result.failed = []
+    else:
+        result = store.update(client, start, end, force=args.force, progress=progress)
     print(f"Fetched {result.fetched} games" + (f"; {len(result.failed)} failed: {result.failed}" if result.failed else ""))
     games = store.load("games", season)
     if not games.empty:

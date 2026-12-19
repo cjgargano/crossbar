@@ -7,14 +7,18 @@ own totals. Three public feeds per game:
 * **boxscore**: each player's line (goals, assists, +/-, hits, blocks, shots, PIM,
   ice time, shifts) and goalie saves / shots / goals against.
 * **play-by-play**: every goal with its scorer, assists and the skaters on the ice
-  (power-play and shorthanded points, game-winning goals), faceoff winners, and full
-  player names.
+  (power-play and shorthanded points, game-winning goals), faceoffs (winner and loser),
+  every shot attempt with its location (see :mod:`src.core.shots`), and full player names.
 * **shift charts**: who was on the ice each second, for power-play and 5-on-5 time,
-  power-play share and power-play opportunities.
+  power-play share, power-play opportunities and on-ice shot attempts (Corsi, Fenwick).
 
 Files live in ``data/games/<season>/`` (git-ignored) as Parquet tables: ``games``
-(the index: one row per game, with when it was fetched), ``skaters``, ``goalies``
-and ``teams``. A full season is a few megabytes. Raw responses are not kept.
+(the index: one row per game, with when it was fetched), ``skaters``, ``goalies``,
+``teams`` and ``shots`` (one row per shot attempt). A full season is about 3 MB.
+
+The three raw responses for each game are also kept, gzipped, in
+``data/raw/<season>/<game_id>.json.gz`` (about 60 KB a game), so new stats can be
+pulled out of past games with :meth:`GameStore.rebuild` instead of downloading again.
 
 Games are re-fetched for a few days after they're played to pick up the NHL's stat
 corrections (e.g. an assist credited to someone else); older games are final.
@@ -22,6 +26,8 @@ corrections (e.g. an assist credited to someone else); older games are final.
 
 from __future__ import annotations
 
+import gzip
+import json
 import logging
 from collections import Counter
 from dataclasses import dataclass, field
@@ -32,13 +38,23 @@ from typing import Any, Callable
 import numpy as np
 import pandas as pd
 
-from src.core.nhl_client import NHLClient
+from src.core.nhl_client import SHIFT_COLUMNS, NHLClient
+from src.core.shots import (INDIVIDUAL_COLUMNS, ON_ICE_COLUMNS, goalie_counts, individual_counts, on_ice_counts,
+                            parse_attempts, team_counts)
 from src.core.strength import count_segments, on_ice_states
 
 logger = logging.getLogger(__name__)
 
 STORE_DIR = Path(__file__).resolve().parents[2] / "data" / "games"
-TABLES = ("games", "skaters", "goalies", "teams")
+RAW_DIR = Path(__file__).resolve().parents[2] / "data" / "raw"
+TABLES = ("games", "skaters", "goalies", "teams", "shots")
+
+# Bump when parse_game adds or changes columns: games stored with an older schema are
+# re-parsed (from the raw archive if it has them, otherwise downloaded again).
+#   1 - original tables
+#   2 - faceoffs taken, shot attempts (individual and on-ice 5-on-5), danger, shots table
+#   3 - blocked attempts get no danger level (unreliable location)
+SCHEMA_VERSION = 3
 
 RECHECK_DAYS = 3            # re-fetch games this recent to pick up stat corrections ...
 RECHECK_AFTER_HOURS = 6     # ... at most this often
@@ -73,6 +89,7 @@ class ParsedGame:
     skaters: pd.DataFrame
     goalies: pd.DataFrame
     teams: pd.DataFrame
+    shots: pd.DataFrame
 
 
 @dataclass
@@ -101,7 +118,8 @@ def _strength(code: str, scoring_home: bool) -> tuple[bool, bool]:
     return own > opp, own < opp
 
 
-def parse_game(game: dict[str, Any], box: dict, pbp: dict, shifts: pd.DataFrame | None) -> ParsedGame:
+def parse_game(game: dict[str, Any], box: dict, pbp: dict, shifts: pd.DataFrame | None,
+               fetched_at: datetime | None = None) -> ParsedGame:
     """Turn one game's three feeds into rows for the store.
 
     Args:
@@ -109,7 +127,9 @@ def parse_game(game: dict[str, Any], box: dict, pbp: dict, shifts: pd.DataFrame 
         box: :meth:`NHLClient.boxscore` response.
         pbp: :meth:`NHLClient.play_by_play` response.
         shifts: :meth:`NHLClient.game_shifts` result, or ``None`` if unavailable (the
-            power-play time columns are then left blank).
+            power-play time and on-ice 5-on-5 columns are then left blank).
+        fetched_at: When the feeds were downloaded (default now); kept when re-parsing
+            from the raw archive.
     """
     gid = int(game["game_id"])
     away, home = box["awayTeam"]["abbrev"], box["homeTeam"]["abbrev"]
@@ -118,14 +138,19 @@ def parse_game(game: dict[str, Any], box: dict, pbp: dict, shifts: pd.DataFrame 
     names = {int(r["playerId"]): f'{r["firstName"]["default"]} {r["lastName"]["default"]}'
              for r in pbp.get("rosterSpots", [])}
 
-    # Goals (shootout goals don't count as goals), faceoff wins.
+    # Goals (shootout goals don't count as goals), faceoffs taken and won.
     goals: list[_Goal] = []
     faceoff_wins: Counter[int] = Counter()
+    faceoffs: Counter[int] = Counter()
     for play in pbp.get("plays", []):
         kind, d = play.get("typeDescKey"), play.get("details", {})
         period = play.get("periodDescriptor", {})
-        if kind == "faceoff" and d.get("winningPlayerId"):
-            faceoff_wins[int(d["winningPlayerId"])] += 1
+        if kind == "faceoff":
+            if d.get("winningPlayerId"):
+                faceoff_wins[int(d["winningPlayerId"])] += 1
+                faceoffs[int(d["winningPlayerId"])] += 1
+            if d.get("losingPlayerId"):
+                faceoffs[int(d["losingPlayerId"])] += 1
         if kind != "goal" or period.get("periodType") == "SO":
             continue
         team = team_by_id.get(d.get("eventOwnerTeamId"))
@@ -169,6 +194,14 @@ def parse_game(game: dict[str, Any], box: dict, pbp: dict, shifts: pd.DataFrame 
     state = on_ice_states(shifts, positions) if shifts is not None and not shifts.empty else None
     row_of = {pid: i for i, pid in enumerate(state.ids)} if state else {}
 
+    attempts = parse_attempts(pbp, {pid: team for pid, (team, _) in positions.items()}, home)
+    indiv = individual_counts(attempts)
+    on_ice = on_ice_counts(attempts, state)
+    goalie_danger = goalie_counts(attempts)
+
+    def count(table: pd.DataFrame, pid: int, col: str, missing: float = 0) -> float:
+        return int(table.at[pid, col]) if pid in table.index else missing
+
     def seconds_on(pid: int, mask: np.ndarray) -> float:
         i = row_of.get(pid)
         return float(state.on_ice[i, mask].sum()) if state is not None and i is not None else np.nan
@@ -191,12 +224,15 @@ def parse_game(game: dict[str, Any], box: dict, pbp: dict, shifts: pd.DataFrame 
                     "PM": p.get("plusMinus", 0), "PIM": p.get("pim", 0),
                     "PPP": ppp[pid], "SHP": shp[pid], "GWG": int(gwg is not None and gwg.scorer == pid),
                     "SOG": p.get("sog", 0), "HIT": p.get("hits", 0), "BLK": p.get("blockedShots", 0),
-                    "FW": faceoff_wins[pid], "PPG_box": p.get("powerPlayGoals", 0),
+                    "FW": faceoff_wins[pid], "FO": faceoffs[pid], "PPG_box": p.get("powerPlayGoals", 0),
                     "GV": p.get("giveaways", 0), "TK": p.get("takeaways", 0),
                     "toi_sec": toi, "shifts": p.get("shifts", 0),
                     "es_sec": seconds_on(pid, state.even) if state else np.nan,
                     "pp_sec": seconds_on(pid, state.power_play[team]) if state else np.nan,
                     "team_pp_sec": float(state.power_play[team].sum()) if state else np.nan,
+                    **{c: count(indiv, pid, c) for c in INDIVIDUAL_COLUMNS},
+                    # On-ice 5-on-5 counts need shift data: blank without it.
+                    **{f"{c}_5v5": count(on_ice, pid, c, np.nan if state is None else 0) for c in ON_ICE_COLUMNS},
                 })
 
     # Goalies: the win goes to the winning team's goalie in net for the game-winning goal
@@ -228,6 +264,7 @@ def parse_game(game: dict[str, Any], box: dict, pbp: dict, shifts: pd.DataFrame 
                 "GA": p.get("goalsAgainst", 0), "SA": p.get("shotsAgainst", 0), "SV": p.get("saves", 0),
                 "ev_GA": p.get("evenStrengthGoalsAgainst", 0), "pp_GA": p.get("powerPlayGoalsAgainst", 0),
                 "sh_GA": p.get("shorthandedGoalsAgainst", 0), "toi_sec": toi_seconds(p.get("toi")),
+                **{c: count(goalie_danger, pid, c) for c in goalie_danger.columns},
             })
 
     team_rows = []
@@ -242,11 +279,14 @@ def parse_game(game: dict[str, Any], box: dict, pbp: dict, shifts: pd.DataFrame 
             "SHG": sum(g.shorthanded for g in goals if g.team == team),
             "pp_sec": float(state.power_play[team].sum()) if state else np.nan,
             "pp_opps": count_segments(state.power_play[team], PP_GAP_SECONDS) if state else np.nan,
+            **team_counts(attempts, team),
         })
 
     game_row = {**base, "away": away, "home": home, "away_score": box_score[away], "home_score": box_score[home],
-                "has_shifts": state is not None, "fetched_at": datetime.now()}
-    return ParsedGame(game_row, pd.DataFrame(skater_rows), pd.DataFrame(goalie_rows), pd.DataFrame(team_rows))
+                "has_shifts": state is not None, "fetched_at": fetched_at or datetime.now(),
+                "schema": SCHEMA_VERSION}
+    shots = attempts.assign(**base)[[*base, *attempts.columns]]
+    return ParsedGame(game_row, pd.DataFrame(skater_rows), pd.DataFrame(goalie_rows), pd.DataFrame(team_rows), shots)
 
 
 # ---------------------------------------------------------------------- the store
@@ -260,8 +300,9 @@ class UpdateResult:
 class GameStore:
     """Per-season Parquet tables of per-game stats under ``data/games/``."""
 
-    def __init__(self, root: Path = STORE_DIR) -> None:
+    def __init__(self, root: Path = STORE_DIR, raw_root: Path | None = RAW_DIR) -> None:
         self.root = Path(root)
+        self.raw_root = Path(raw_root) if raw_root is not None else None
         self._cache: dict[tuple[str, int], tuple[float, pd.DataFrame]] = {}
 
     # -------------------------------------------------------------- files
@@ -294,6 +335,66 @@ class GameStore:
         df.to_parquet(tmp, index=False)
         tmp.replace(path)
 
+    # -------------------------------------------------------------- raw archive
+
+    def _raw_path(self, game_id: int) -> Path | None:
+        if self.raw_root is None:
+            return None
+        return self.raw_root / str(season_of(game_id)) / f"{game_id}.json.gz"
+
+    def _save_raw(self, game_id: int, box: dict, pbp: dict, shifts: pd.DataFrame | None,
+                  fetched_at: datetime) -> None:
+        path = self._raw_path(game_id)
+        if path is None:
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {"box": box, "pbp": pbp, "fetched_at": fetched_at.isoformat(),
+                   "shifts": None if shifts is None else shifts.to_dict("records")}
+        tmp = path.with_suffix(".tmp")
+        with gzip.open(tmp, "wt", encoding="utf-8") as f:
+            json.dump(payload, f, separators=(",", ":"), default=str)
+        tmp.replace(path)
+
+    def _load_raw(self, game_id: int) -> tuple[dict, dict, pd.DataFrame | None, datetime] | None:
+        path = self._raw_path(game_id)
+        if path is None or not path.exists():
+            return None
+        try:
+            with gzip.open(path, "rt", encoding="utf-8") as f:
+                payload = json.load(f)
+        except (OSError, ValueError):
+            logger.warning("Unreadable raw file %s", path)
+            return None
+        shifts = pd.DataFrame(payload["shifts"], columns=SHIFT_COLUMNS) if payload.get("shifts") else None
+        return payload["box"], payload["pbp"], shifts, datetime.fromisoformat(payload["fetched_at"])
+
+    def rebuild(self, season: int, progress: Callable[[int, int, str], None] | None = None) -> UpdateResult:
+        """Re-parse a season's stored games from the raw archive, with no downloading.
+
+        Use after :func:`parse_game` changes. Games missing from the archive are left as
+        they are (and re-downloaded by the next :meth:`update` if their schema is old).
+        """
+        index = self.load("games", season)
+        result = UpdateResult()
+        batch: list[ParsedGame] = []
+        records = index.sort_values("date").to_dict("records") if not index.empty else []
+        for i, g in enumerate(records, start=1):
+            raw = self._load_raw(int(g["game_id"]))
+            if raw is None:
+                result.failed.append(int(g["game_id"]))
+            else:
+                box, pbp, shifts, fetched_at = raw
+                batch.append(parse_game(g, box, pbp, shifts, fetched_at))
+                result.fetched += 1
+            if len(batch) >= SAVE_EVERY * 4:
+                self._write(batch)
+                batch = []
+            if progress:
+                progress(i, len(records), f'{g["date"]:%b %d}: {g["away"]} @ {g["home"]}')
+        if batch:
+            self._write(batch)
+        return result
+
     def version(self) -> float:
         """Changes whenever the store is updated (for app caches to key on)."""
         stamps = [self._path("games", s).stat().st_mtime for s in self.seasons() if self._path("games", s).exists()]
@@ -322,6 +423,10 @@ class GameStore:
         """One row per team per game between two dates (inclusive)."""
         return self._range("teams", start, end)
 
+    def shots(self, start: date, end: date) -> pd.DataFrame:
+        """One row per shot attempt between two dates (inclusive); see :mod:`src.core.shots`."""
+        return self._range("shots", start, end)
+
     # -------------------------------------------------------------- updating
 
     def pending(self, client: NHLClient, start: date, end: date, *, force: bool = False,
@@ -329,31 +434,43 @@ class GameStore:
         """Completed games between two dates that need downloading.
 
         New games, plus games from the last few days (for stat corrections) and games
-        whose shift data was missing, each re-fetched at most every few hours.
-        ``force`` re-fetches the recent games regardless of when they were last fetched.
+        whose shift data was missing, each re-fetched at most every few hours, plus games
+        stored with an older :data:`SCHEMA_VERSION`. ``force`` re-fetches the recent games
+        regardless of when they were last fetched.
+
+        Returns:
+            The schedule rows, plus ``reason``: new, recent, no_shifts or schema.
         """
         now = now or datetime.now()
         sched = client.schedule(start, end)
-        done = sched[sched["state"].isin(["OFF", "FINAL"])]
+        done = sched[sched["state"].isin(["OFF", "FINAL"])].copy()
         if done.empty:
-            return done
+            return done.assign(reason=pd.Series(dtype=str))
         index = pd.concat([self.load("games", s) for s in sorted({season_of(g) for g in done["game_id"]})],
                           ignore_index=True)
         if index.empty:
-            return done
+            return done.assign(reason="new")
         info = index.set_index("game_id")
+        if "schema" not in info:
+            info["schema"] = 1
         recent_cutoff = date.today() - timedelta(days=RECHECK_DAYS)
 
-        def needs(row: pd.Series) -> bool:
+        def reason(row: pd.Series) -> str | None:
             if row.game_id not in info.index:
-                return True
+                return "new"
             fetched = pd.Timestamp(info.at[row.game_id, "fetched_at"]).to_pydatetime()
             age_h = (now - fetched).total_seconds() / 3600
             if row.date >= recent_cutoff and (force or age_h >= RECHECK_AFTER_HOURS):
-                return True
-            return not bool(info.at[row.game_id, "has_shifts"]) and age_h >= RETRY_INCOMPLETE_HOURS
+                return "recent"
+            if not bool(info.at[row.game_id, "has_shifts"]) and age_h >= RETRY_INCOMPLETE_HOURS:
+                return "no_shifts"
+            schema = info.at[row.game_id, "schema"]
+            if pd.isna(schema) or int(schema) < SCHEMA_VERSION:
+                return "schema"
+            return None
 
-        return done[done.apply(needs, axis=1)]
+        done["reason"] = done.apply(reason, axis=1)
+        return done[done["reason"].notna()]
 
     def update(self, client: NHLClient, start: date, end: date, *, force: bool = False,
                progress: Callable[[int, int, str], None] | None = None) -> UpdateResult:
@@ -376,14 +493,21 @@ class GameStore:
         total = len(todo)
         for i, g in enumerate(todo.sort_values("date").to_dict("records"), start=1):
             try:
-                box = fetcher.boxscore(g["game_id"], g["date"])
-                pbp = fetcher.play_by_play(g["game_id"], g["date"])
-                try:
-                    shifts = fetcher.game_shifts(g["game_id"], g["date"])
-                except Exception:  # no shift data from either source yet
-                    logger.warning("No shift data for game %s", g["game_id"])
-                    shifts = None
-                batch.append(parse_game(g, box, pbp, shifts))
+                # Only a schema upgrade needed: re-parse the archived feeds if we have them.
+                raw = self._load_raw(int(g["game_id"])) if g.get("reason") == "schema" else None
+                if raw is not None:
+                    box, pbp, shifts, fetched_at = raw
+                else:
+                    box = fetcher.boxscore(g["game_id"], g["date"])
+                    pbp = fetcher.play_by_play(g["game_id"], g["date"])
+                    try:
+                        shifts = fetcher.game_shifts(g["game_id"], g["date"])
+                    except Exception:  # no shift data from either source yet
+                        logger.warning("No shift data for game %s", g["game_id"])
+                        shifts = None
+                    fetched_at = datetime.now()
+                    self._save_raw(int(g["game_id"]), box, pbp, shifts, fetched_at)
+                batch.append(parse_game(g, box, pbp, shifts, fetched_at))
                 result.fetched += 1
             except Exception:
                 logger.warning("Failed to fetch game %s", g["game_id"], exc_info=True)
@@ -409,10 +533,11 @@ class GameStore:
                 "skaters": pd.concat([pg.skaters for pg in games], ignore_index=True),
                 "goalies": pd.concat([pg.goalies for pg in games], ignore_index=True),
                 "teams": pd.concat([pg.teams for pg in games], ignore_index=True),
+                "shots": pd.concat([pg.shots for pg in games], ignore_index=True),
             }
             for table, rows in new.items():
                 old = self.load(table, season)
                 if not old.empty:
                     old = old[~old["game_id"].isin(ids)]
                 combined = pd.concat([old, rows], ignore_index=True) if not old.empty else rows
-                self._save(table, season, combined.sort_values(["date", "game_id"]).reset_index(drop=True))
+                self._save(table, season, combined.sort_values(["date", "game_id"], kind="stable").reset_index(drop=True))
