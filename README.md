@@ -97,7 +97,7 @@ crossbar/
 │   │   ├── roster.py       #   my roster, league roster rules, validation
 │   │   ├── lineup_optimizer.py # nightly optimal lineup and weekly start/sit plan
 │   │   └── snapshot.py     #   one-call weekly data bundle for the CLI and the app
-│   ├── ui/                 # Streamlit pages (Team Profile, Lineup, NHL Trends Snapshot), theme
+│   ├── ui/                 # Streamlit pages (Team Profile, Lineup, NHL Trends Snapshot, Research), theme
 │   ├── banner/             # Phase 2: league history
 │   └── snipe/              # Phase 3: predictive models
 │       └── absences.py     #   absence history (likely injuries) from the game store
