@@ -79,7 +79,7 @@ def _daily_start_sit(roster: list[RosterPlayer], nightly: pd.DataFrame, snap: We
                          hide_index=True,
                          width="stretch", height=fit_height(len(sit)))
         if not out.empty:
-            st.markdown(f"**Out** · {', '.join(out['Player'])}")
+            st.markdown(f"**Out (DTD)** · {', '.join(out['Player'])}")
         if no_game:
             st.caption("No game: " + ", ".join(no_game))
     st.caption("Base pts = expected points against an average opponent. Proj pts adjusts for tonight's opponent: "

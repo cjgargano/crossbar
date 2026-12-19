@@ -23,12 +23,15 @@ MAX_HEALTHY_GOALIES = 3  # league house rule
 
 POSITIONS = ("C", "LW", "RW", "D", "G")
 
-# Roster statuses:
+# Roster statuses (set by hand until Yahoo provides them). Only Active players are
+# started, counted in projections, or counted toward the starters + bench limit.
 #   Active - healthy, available to start (counts toward starters + bench)
-#   Out    - on the active roster but not playing (day-to-day, scratched); never started
-#   IR+    - in an IR+ spot
+#   DTD    - day-to-day: not started and doesn't count toward the limit until set back to Active
+#   IR     - in one of the IR+ spots
 #   NA     - in the NA spot (not active in the NHL)
-STATUSES = ("Active", "Out", "IR+", "NA")
+STATUSES = ("Active", "DTD", "IR", "NA")
+# Older saved rosters used these names.
+LEGACY_STATUSES = {"Out": "DTD", "IR+": "IR"}
 
 NHL_TO_FANTASY_POS = {"C": "C", "L": "LW", "R": "RW", "D": "D", "G": "G"}
 
@@ -50,7 +53,7 @@ class RosterPlayer:
     @property
     def on_active_roster(self) -> bool:
         """Occupies a starter/bench spot (i.e. not in IR+ or NA)."""
-        return self.status in ("Active", "Out")
+        return self.status in ("Active", "DTD")
 
     @property
     def can_start(self) -> bool:
@@ -74,7 +77,12 @@ def load_roster(path: Path = ROSTER_FILE) -> list[RosterPlayer]:
     if not path.is_file():
         return []
     data = json.loads(path.read_text(encoding="utf-8"))
-    return [RosterPlayer(**p) for p in data.get("players", [])]
+    players = [RosterPlayer(**p) for p in data.get("players", [])]
+    for p in players:
+        p.status = LEGACY_STATUSES.get(p.status, p.status)
+        if p.status not in STATUSES:
+            p.status = "Active"
+    return players
 
 
 def save_roster(players: list[RosterPlayer], path: Path = ROSTER_FILE) -> None:
@@ -87,13 +95,13 @@ def save_roster(players: list[RosterPlayer], path: Path = ROSTER_FILE) -> None:
 def validate_roster(players: list[RosterPlayer]) -> list[RosterIssue]:
     """Check the roster against league limits and the healthy-goalie rule."""
     issues: list[RosterIssue] = []
-    active = [p for p in players if p.on_active_roster]
+    active = [p for p in players if p.status == "Active"]
     max_active = sum(STARTING_SLOTS.values()) + BENCH_SPOTS
 
     if len(active) > max_active:
         issues.append(RosterIssue("error", f"{len(active)} players on the active roster; the limit is "
                                            f"{max_active} ({sum(STARTING_SLOTS.values())} starters + {BENCH_SPOTS} bench)."))
-    n_ir = sum(p.status == "IR+" for p in players)
+    n_ir = sum(p.status == "IR" for p in players)
     if n_ir > IR_SPOTS:
         issues.append(RosterIssue("error", f"{n_ir} players in IR+; the limit is {IR_SPOTS}."))
     n_na = sum(p.status == "NA" for p in players)

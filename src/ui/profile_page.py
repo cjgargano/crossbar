@@ -14,7 +14,8 @@ import streamlit as st
 
 from src.puck.linemates import LINEMATE_GAMES, MIN_PP_SHARE, Linemate, TeamLines, player_lines, short_name
 from src.puck.player_form import BLEND_WEIGHTS
-from src.puck.roster import POSITIONS, STARTING_SLOTS, STATUSES, RosterPlayer, default_positions
+from src.puck.roster import (BENCH_SPOTS, IR_SPOTS, NA_SPOTS, POSITIONS, STARTING_SLOTS, STATUSES, RosterPlayer,
+                              default_positions)
 from src.puck.snapshot import WeeklySnapshot
 from src.ui.data import COMPARE_WINDOWS, DEFAULT_WINDOW, load_team_lines
 from src.ui.roster_state import page_data, show_issues, store_roster, week_at_a_glance, week_subtitle
@@ -98,21 +99,43 @@ def _edit_roster(roster: list[RosterPlayer]) -> None:
             **{pos: st.column_config.CheckboxColumn(pos, help=pos_help, width="small") for pos in POSITIONS},
             "Status": st.column_config.SelectboxColumn(
                 "Status", options=list(STATUSES), required=True,
-                help="Active: can start. Out: on your bench but not playing (day-to-day, scratched). "
-                     "IR+ / NA: in those roster spots."),
+                help="Only Active players are started or counted in projections. DTD: day-to-day, sits "
+                     "and doesn't count toward the roster limit until you set him back to Active. IR: in an IR+ slot. NA: in "
+                     "the NA slot."),
             "Remove": st.column_config.CheckboxColumn("Remove", help="Tick to remove the player."),
         },
     )
+    _roster_slots(roster)
     st.caption("Tick C / LW / RW / D / G to match each player's Yahoo eligibility; the start/sit plan uses "
                "every ticked position. Changes save automatically. Your roster is stored on this computer only "
                "(data/roster.json) and loads the next time you open the app.")
 
 
 
+def _roster_slots(roster: list[RosterPlayer]) -> None:
+    """Spots used: active roster (starters + bench), the IR+ slots and the NA slot."""
+    n_active = sum(p.status == "Active" for p in roster)
+    max_active = sum(STARTING_SLOTS.values()) + BENCH_SPOTS
+    dtd = [p.name for p in roster if p.status == "DTD"]
+    ir = [p.name for p in roster if p.status == "IR"]
+    na = [p.name for p in roster if p.status == "NA"]
+
+    def fill(names: list[str], spots: int) -> str:
+        return " · ".join(names + ["*empty*"] * max(spots - len(names), 0)) or "—"
+
+    cols = st.columns(3)
+    cols[0].markdown(f"**Active roster** {n_active} / {max_active}" + (f"  \nDTD (not counted): {', '.join(dtd)}" if dtd else ""))
+    cols[1].markdown(f"**IR+ slots** {len(ir)} / {IR_SPOTS}  \n{fill(ir, IR_SPOTS)}")
+    cols[2].markdown(f"**NA slot** {len(na)} / {NA_SPOTS}  \n{fill(na, NA_SPOTS)}")
+
+
 def _flags(p: RosterPlayer, row: pd.Series | None, n: int) -> str:
     """Attention flags for one player, based on the selected n-day window."""
     if p.team is None:
         return "⚠ Not on an NHL roster"
+    if p.status != "Active":
+        status = {"DTD": "Day-to-day", "IR": "On IR+", "NA": "In NA slot"}.get(p.status, p.status)
+        return f"⚠ {status}: not started or projected"
     if row is None:
         return "No NHL stats this season"
     flags = []

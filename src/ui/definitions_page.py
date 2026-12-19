@@ -240,7 +240,7 @@ def _schedule_roles() -> None:
            f"Games his current team played in the window that he didn't appear in. The public NHL data has no "
            f"injury feed, so this is the best available sign of an injury, illness or healthy scratch. The Team Profile "
            f"page flags it at {MISSED_FLAG_MIN}+ missed games. Projections still assume he plays: set an injured "
-           "player's status to **Out** so the plan sits him.",
+           "player's status to **DTD** or **IR** so the plan sits him.",
            r"\text{Missed} = \text{team games in window} - \text{his games played in window}")
 
     metric("TOI and PP TOI per game", "NHL Trends Snapshot",
@@ -289,7 +289,7 @@ def _start_sit() -> None:
 
     metric("Slot labels in the plan (C/LW/RW/D/G · BN · OUT)", "Lineup → Start / sit, Weekly lineup plan",
            "**Position** = start him in that slot. **BN** = he has a game but the slots are better used by others. "
-           "**OUT** = his status is Out, IR+ or NA, so he's never started. Blank = his team doesn't play.")
+           "**OUT** = his status is DTD (IR and NA players aren't in the plan at all), so he's never started. Blank = his team doesn't play.")
 
     metric("Starts / games", "Team Profile, Lineup",
            "Games = nights his team plays (planned nights only). Starts = nights the plan puts him in a slot. The "
@@ -304,6 +304,12 @@ def _start_sit() -> None:
            f"Healthy goalies = goalies with status Active (league limit {MAX_HEALTHY_GOALIES}). The roster checks "
            f"also enforce {sum(STARTING_SLOTS.values())} starters + {BENCH_SPOTS} bench, {IR_SPOTS} IR+ and "
            f"{NA_SPOTS} NA spots, and warn when a position has fewer eligible Active players than slots.")
+
+    metric("Roster status (Active · DTD · IR · NA)", "Team Profile → Edit roster",
+           "Set by hand in the Status column until Yahoo provides it. **Only Active players are started or counted "
+           "in projections, and only they count toward the roster limit.** **DTD** (day-to-day) sits and isn't "
+           f"counted until you set him back to Active. **IR** puts him in one of the {IR_SPOTS} IR+ slots and **NA** in the {NA_SPOTS} NA slot; none of "
+           f"these count toward the {sum(STARTING_SLOTS.values()) + BENCH_SPOTS}-player active roster or the lineup plan.")
 
     metric("Planned nights", "Team Profile, Lineup",
            "For the current week, only tonight and later nights are planned (earlier lineups are locked). For "

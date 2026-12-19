@@ -165,7 +165,7 @@ def matchup_tiles(roster: list[RosterPlayer], mine: dict[str, float], to_date: W
                   help="Projected fantasy points from the players the optimizer starts each night. Once games "
                        "are played, this adds the actual points scored and shows how you're tracking.")
     _tile(c3, "Starts / games", f"{mine['starts']} / {mine['games']}", delta=vs("starts", "{:+.0f} starts"),
-              help="Lineup starts vs. total games your players have (active and Out), for the nights left.")
+              help="Lineup starts vs. total games your players have (Active and DTD), for the nights left.")
     # Fewer points wasted on the bench is better, so this tile's colors are inverted:
     # fewer than the opponent = green, more = red.
     _tile(c4, "Points left on bench", f"{mine['lost']:.1f}", delta=vs("lost", "{:+.1f}"), delta_color="inverse",
