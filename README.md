@@ -43,7 +43,7 @@ CROSSBAR is being built in three phases:
 
 ## NHL game data storage
 
-CROSSBAR keeps its own copy of every completed NHL game's stats on this computer and calculates all player and team numbers (season and last 7/14/30-day form, projections, matchups, actual points) from it. The NHL's stats API stopped answering filtered queries in December 2026, and the stored history is also the foundation for Phase 2 (BANNER) and Phase 3 (SNIPE). Stored so far: 2023-24, 2024-25, 2025-26 and the current season.
+CROSSBAR keeps its own copy of every completed NHL game's stats on this computer and calculates all player and team numbers (season and last 7/14/30-day form, projections, matchups, actual points) from it. The NHL's stats API stopped answering filtered queries in December 2026, and the stored history is also the foundation for Phase 2 (BANNER) and Phase 3 (SNIPE). Stored so far: 2022-23, 2023-24, 2024-25, 2025-26 and the current season.
 
 - **Where:** `data/games/<season>/` (git-ignored), e.g. `data/games/20262027/`. Five Parquet tables per season:
   - `games`: one row per game, with when it was downloaded.
@@ -79,6 +79,7 @@ crossbar/
 │   ├── yahoo_auth.py       # one-time Yahoo OAuth sign-in and connection check
 │   ├── update_games.py     # download completed NHL games into the local game store
 │   └── nhl_snapshot.py     # weekly slate, team schedules, player form (public NHL data)
+├── research/               # stand-alone HTML reports + the scripts that build them (see research/README.md)
 ├── src/
 │   ├── core/
 │   │   ├── yahoo_client.py # Yahoo Fantasy API wrapper (yfpy): auth, throttling, caching

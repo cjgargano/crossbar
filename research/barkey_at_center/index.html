@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Denver Barkey at center</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;800&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f0f10);--ink:light-dark(#111,#f2f2f2);--mute:light-dark(#5c5c5c,#a9a9a9);--line:light-dark(#e4e4e4,#2a2a2c);--org:#f74902;--grey:light-dark(#c9c9c9,#4a4a4d);--band:#111;--bandink:#fff}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Outfit,Inter,sans-serif;line-height:1.05;margin:0}
+.wrap{max-width:1000px;margin:0 auto;padding:0 18px}
+header{background:var(--band);color:var(--bandink);border-top:8px solid var(--org);padding:34px 0 30px}
+header h1{font-size:clamp(30px,6vw,48px);font-weight:800}
+header h1 b{color:var(--org)}
+header p{margin:12px 0 0;max-width:62ch;color:#d6d6d6}
+.dated{display:block;font-size:13px;letter-spacing:.01em;color:#bdbdbd;margin-bottom:10px}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:26px}
+.fig{border-top:3px solid #444;padding-top:10px}
+.fig.hot{border-color:var(--org)}
+.fig strong{display:block;font:800 clamp(28px,6vw,44px)/1 Outfit,sans-serif}
+.fig.hot strong{color:var(--org)}
+.fig span{font-size:14px;color:#cfcfcf}
+section{padding:30px 0 6px}
+h2{font-size:clamp(22px,4vw,28px);font-weight:600;margin-bottom:6px}
+.sub{color:var(--mute);margin:0 0 16px;font-size:15px}
+.key{display:flex;flex-wrap:wrap;gap:16px;font-size:14px;color:var(--mute);margin-bottom:10px}
+.key i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.chart{display:flex;align-items:flex-end;gap:3px;height:190px;border-bottom:2px solid var(--ink);position:relative}
+.chart .b{flex:1;background:var(--grey);border-radius:2px 2px 0 0;position:relative}
+.chart .b.c{background:var(--org)}
+.chart .b span{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);font-size:11px;color:var(--mute);padding-bottom:2px}
+.thr{position:absolute;left:0;right:0;border-top:1px dashed var(--mute)}
+.thr em{position:absolute;right:0;top:-18px;font-size:12px;font-style:normal;color:var(--mute);background:var(--bg);padding-left:4px}
+.axis{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin-top:6px}
+.shift{display:grid;grid-template-columns:minmax(0,21fr) minmax(0,12fr);margin-top:8px;font-size:13px}
+.shift div{padding:6px 8px;border-top:3px solid var(--grey)}
+.shift div+div{border-color:var(--org);font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{padding:10px 8px;border-bottom:1px solid var(--line);text-align:right}
+th:first-child,td:first-child{text-align:left}
+th{font-weight:600;color:var(--mute);font-size:13px}
+tr.hot td{font-weight:600}tr.hot td:first-child{color:var(--org)}
+.scroll{overflow-x:auto}
+ul{padding-left:20px;margin:0}li{margin:6px 0}
+footer{color:var(--mute);font-size:13px;padding:24px 0 36px;border-top:1px solid var(--line);margin-top:26px}
+@media(max-width:600px){.figs{grid-template-columns:1fr}.chart .b span{display:none}table{font-size:13px}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<span class="dated">Published Dec 19, 2026 · Data through Dec 18, 2026</span>
+<h1>Denver Barkey has been <b>Philadelphia's center</b> for the last month</h1>
+<p>Since Nov 21 he has taken his line's faceoffs in 10 of 12 games, centering the third line between Knuble and Foerster. On Dec 18 he took 19 draws, the most of any Flyer.</p>
+<div class="figs">
+<div class="fig hot"><strong>79%</strong><span>of his ice time in the last 30 days came in games at C</span></div>
+<div class="fig hot"><strong>8.5</strong><span>faceoffs per game, last 30 days (up from 2.8 in October)</span></div>
+<div class="fig"><strong>10 of 13</strong><span>games at C in the last 30 days (other 2 recent games: 6–7 draws, likely split)</span></div>
+</div>
+</div></header>
+
+<main class="wrap">
+<section>
+<h2>Faceoffs taken, every game this season</h2>
+<p class="sub">Wingers take 0–3 a game. Orange = a game at center: 5+ faceoffs and among the Flyers' top four forwards in draws taken.</p>
+<div class="key"><span><i style="background:var(--org)"></i>Played center</span><span><i style="background:var(--grey)"></i>Played wing</span></div>
+<div class="chart" id="chart"></div>
+<div class="axis"><span>Oct 5</span><span>Nov 21</span><span>Dec 18</span></div>
+<div class="shift"><div>Oct 5 – Nov 19: winger (2 of 21 games at C)</div><div>Nov 21 – Dec 18: center (10 of 12)</div></div>
+</section>
+
+<section>
+<h2>By time period</h2>
+<p class="sub">Through Dec 18, 2026.</p>
+<div class="scroll"><table>
+<thead><tr><th>Period</th><th>GP</th><th>Games at C</th><th>Ice time in those games</th><th>FO / game</th><th>Share of PHI faceoffs</th></tr></thead>
+<tbody>
+<tr><td>Season</td><td>33</td><td>12 (36%)</td><td>195 of 501 min (39%)</td><td>4.8</td><td>9%</td></tr>
+<tr><td>Last 60 days</td><td>25</td><td>12 (48%)</td><td>195 of 383 min (51%)</td><td>5.6</td><td>11%</td></tr>
+<tr class="hot"><td>Last 30 days</td><td>13</td><td>10 (77%)</td><td>164 of 207 min (79%)</td><td>8.5</td><td>16%</td></tr>
+</tbody></table></div>
+</section>
+
+<section>
+<h2>How this was measured</h2>
+<ul>
+<li>Faceoffs come from the NHL's official play-by-play for each of his 33 games; ice time from the NHL's shift data.</li>
+<li>The NHL doesn't publish a game-by-game position, so faceoffs are the standard stand-in: a team's centers take nearly all of its draws.</li>
+<li>Line placement (third line with Knuble and Foerster, plus the top power-play unit) comes from 5-on-5 shift data over the Flyers' last five games.</li>
+<li>Caveat: he has won about 40% of his draws, so his role isn't locked in.</li>
+</ul>
+</section>
+<footer>Source: NHL play-by-play and shift charts, 2026-27 regular season through Dec 18, 2026.</footer>
+</main>
+
+<script>
+{
+const g=[[1,0],[6,0],[3,0],[2,0],[0,0],[1,0],[1,0],[3,0],[4,0],[3,0],[9,1],[0,0],[10,1],[4,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[9,1],[6,0],[14,1],[8,1],[6,1],[12,1],[6,1],[7,1],[10,1],[7,0],[7,1],[19,1]];
+const max=20,el=document.getElementById('chart');
+el.innerHTML=g.map(([n,c])=>`<div class="b${c?' c':''}" style="height:${Math.max(n,0.3)/max*100}%"><span>${n}</span></div>`).join('')+`<div class="thr" style="bottom:${5/max*100}%"><em>5 faceoffs</em></div>`;
+}
+</script>
+</body>
+</html>

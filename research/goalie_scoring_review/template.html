@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Goalie scoring review</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;800&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b1726);--ink:light-dark(#10223a,#eef3f8);--mute:light-dark(#566577,#9fb0c2);--line:light-dark(#e3e8ee,#22344a);--band:#4fb3e8;--bandink:#10223a;--acc:#ff7a1a;--pos:light-dark(#257de0,#338ced);--neg:light-dark(#ec4647,#eb6263);--mid:light-dark(#efefef,#383838);--ridge:light-dark(#10223a,#dfe8f1);--card:light-dark(#f4f7fa,#102236)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Outfit,Inter,sans-serif;line-height:1.05;margin:0}
+.wrap{max-width:1100px;margin:0 auto;padding:0 18px}
+header{background:var(--band);color:var(--bandink);padding:34px 0 28px}
+header h1{font-size:clamp(30px,5.5vw,48px);font-weight:800;max-width:22ch}
+header p{margin:12px 0 0;max-width:66ch}
+.dated{display:block;font-size:13px;margin-bottom:10px}
+#rec b{font-weight:600}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:24px}
+.fig{border-top:3px solid var(--bandink);padding-top:8px}
+.fig strong{display:block;font:800 clamp(26px,5vw,40px)/1 Outfit,sans-serif}
+.fig span{font-size:14px}
+section{padding:34px 0 4px}
+h2{font-size:clamp(22px,3.6vw,30px);font-weight:600;margin-bottom:6px}
+h3{font-size:18px;font-weight:600;margin-bottom:4px}
+.sub{color:var(--mute);margin:0 0 14px;font-size:15px;max-width:70ch}
+.ridge{width:100%;display:block;overflow:visible}
+.ridge text{fill:var(--mute);font:12px Inter,sans-serif}
+.ridge .yl{fill:var(--ink);font-weight:600;font-size:13px}
+.ridge .ax{stroke:var(--line)}
+.ridge .zero{stroke:var(--mute);stroke-dasharray:3 3}
+.ridge path.c{stroke:var(--ridge);stroke-width:1.2}
+.ridge .hit{fill:transparent;cursor:default}
+.ridge .mean{stroke:var(--acc);stroke-width:2}
+.ridge .ml{fill:var(--ink);font-size:12px}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--mute);margin:8px 0 0}
+.key i{display:inline-block;width:28px;height:10px;border-radius:2px;margin-right:6px;vertical-align:0}
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-weight:600;color:var(--mute);font-size:13px;white-space:normal}
+tr.now td{font-weight:600}
+.bars{display:grid;gap:10px;margin-top:8px}
+.bar{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) 4.5em;gap:10px;align-items:center;font-size:14px}
+.track{height:14px;background:var(--card);border-radius:3px;position:relative}
+.fill{height:100%;border-radius:0 4px 4px 0;background:var(--pos)}
+.fill.cur{background:var(--acc)}
+.ref{position:absolute;top:-4px;bottom:-4px;border-left:2px solid var(--ink)}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
+.fly{display:grid;gap:8px;margin:6px 0 4px}
+.flyr{display:grid;grid-template-columns:minmax(0,1fr) 5em minmax(0,1fr);gap:8px;align-items:center;font-size:14px}
+.flyr .l{display:flex;justify-content:flex-end;align-items:center;gap:8px}
+.flyr .r{display:flex;align-items:center;gap:8px}
+.flyr b{font-weight:600;text-align:center}
+.flyr .bn{height:14px;background:var(--neg);border-radius:4px 0 0 4px}
+.flyr .bp{height:14px;background:var(--pos);border-radius:0 4px 4px 0}
+.flyh{font-size:13px;color:var(--mute)}
+.lists{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;margin-top:18px}
+.games{list-style:none;padding:0;margin:0;font-size:14px}
+.games li{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid var(--line);padding:7px 0}
+.games span:last-child{font-weight:600;white-space:nowrap}
+.note{background:var(--card);padding:14px 16px;border-radius:6px;font-size:15px}
+.note b{color:var(--ink)}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:8px 10px;border-radius:6px;opacity:0;transition:opacity .1s;max-width:260px;z-index:5}
+ul{padding-left:20px;margin:0}li{margin:5px 0}
+footer{color:var(--mute);font-size:13px;padding:22px 0 36px;border-top:1px solid var(--line);margin-top:30px}
+@media(max-width:760px){.lists{grid-template-columns:1fr}.trio,.cols{grid-template-columns:1fr}.figs{grid-template-columns:1fr}.bar{grid-template-columns:minmax(0,8em) minmax(0,1fr) 4em}}
+@media(prefers-reduced-motion:reduce){#tip{transition:none}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<span class="dated">Published Dec 19, 2026 · Data through Dec 18, 2026</span>
+<h1 id="h1">Goalies score less every season, mostly from fewer easy saves</h1>
+<p id="rec"></p>
+<div class="figs" id="figs"></div>
+</div></header>
+
+<main class="wrap">
+<section>
+<h2>Fantasy points per start, by season</h2>
+<p class="sub">Every NHL regular-season goalie start, scored with the league's settings (W +3, GA −1.2, SV +0.2, SO +2). Each curve shows how often starts landed at each score; the orange tick is the season average. Hover a season for details.</p>
+<svg class="ridge" id="main" role="img" aria-label="Ridgeline chart of goalie fantasy points per start by season"></svg>
+<div class="key"><span><i style="background:linear-gradient(90deg,var(--neg),var(--mid))"></i>Starts that cost you points</span><span><i style="background:linear-gradient(90deg,var(--mid),var(--pos))"></i>Starts that scored points</span><span><i style="background:var(--acc);height:3px;vertical-align:3px"></i>Season average</span></div>
+</section>
+
+<section>
+<h2>What's moving: fewer easy saves</h2>
+<p class="sub" id="movesub">The same seasons, one stat at a time.</p>
+<div class="trio">
+<div><h3>Saves per start</h3><svg class="ridge" id="r_sv" role="img" aria-label="Saves per start by season"></svg></div>
+<div><h3>Goals against per start</h3><svg class="ridge" id="r_ga" role="img" aria-label="Goals against per start by season"></svg></div>
+<div><h3>Save % per start</h3><svg class="ridge" id="r_svp" role="img" aria-label="Save percentage per start by season"></svg></div>
+</div>
+</section>
+
+<section>
+<h2>Season by season</h2>
+<p class="sub">Where a start's points come from, on average, and how often a start goes badly. The current season runs through Dec 18.</p>
+<div class="scroll"><table id="tbl"></table></div>
+</section>
+
+<section>
+<h2 id="tailh">The tail ends this season</h2>
+<p class="sub" id="tailsub"></p>
+<div class="figs" id="tailfigs" style="color:var(--ink)"></div>
+<h3 style="margin-top:22px">Bad nights vs. big nights, by season</h3>
+<p class="sub" style="font-size:14px">Share of starts below zero (left) and at +8 or better (right). +8 takes a win with 31 saves and one goal against, or almost any shutout (a win and 15+ saves).</p>
+<div class="fly" id="fly"></div>
+<div class="cols" style="margin-top:22px">
+<div><h3>Most likely to cost you</h3><p class="sub" style="font-size:14px" id="worstsub"></p><div class="scroll"><table id="t_worst"></table></div></div>
+<div><h3>Most likely to win your week</h3><p class="sub" style="font-size:14px" id="bestsub"></p><div class="scroll"><table id="t_best"></table></div></div>
+</div>
+<h3 style="margin-top:22px">It's partly the team in front of them</h3>
+<p class="sub" style="font-size:14px">Average points per start for each team's goalies this season, lowest and highest five, with shots and goals against per start.</p>
+<div class="scroll"><table id="t_teams"></table></div>
+<div class="lists">
+<div><h3>Worst starts this season</h3><ul class="games" id="g_worst"></ul></div>
+<div><h3>Best starts this season</h3><ul class="games" id="g_best"></ul></div>
+</div>
+</section>
+
+<section>
+<h2>What a change would do</h2>
+<p class="sub" id="scensub"></p>
+<div class="cols">
+<div><h3>Starting goalie value vs. starting skater</h3><p class="sub" style="font-size:14px"><span id="startdef"></span> Marker = <span class="bl"></span> under today's rules.</p><div class="bars" id="b_ratio"></div></div>
+<div><h3>Starts that cost points</h3><p class="sub" style="font-size:14px">Share of this season's starts scoring below zero. Marker = <span class="bl"></span> under today's rules.</p><div class="bars" id="b_neg"></div></div>
+</div>
+<div class="scroll" style="margin-top:22px"><table id="stbl"></table></div>
+</section>
+
+<section>
+<h2>Takeaways</h2>
+<div class="note" id="take"></div>
+</section>
+
+<section>
+<h2>How this was measured</h2>
+<ul>
+<li>Data: every regular-season game from the NHL's official boxscores and play-by-play, stored by CROSSBAR. Wins, shutouts, saves and goals against for each goalie in each game.</li>
+<li>Points per start count only the starting goalie's game; relief appearances are in season totals but not in the start curves. Save % per start uses starts with 10+ shots against.</li>
+<li>Curves are smoothed histograms (Gaussian, 0.9-point bandwidth for fantasy points), each scaled to its own season so seasons with fewer games compare fairly.</li>
+<li>"Starter" comparisons use the league's 10 teams starting 2 goalies and 10 skaters each: the top 20 goalies and top 100 skaters by season points. 2026-27 totals are partial, so compare its ratios, not its point totals.</li>
+</ul>
+</section>
+<footer>Source: NHL boxscores and play-by-play, 2022-23 through Dec 18, 2026. Scoring: the league's current head-to-head points settings and the alternatives shown.</footer>
+</main>
+<div id="tip" role="status"></div>
+
+<script>
+{
+const D = __DATA__;
+const S = D.seasons, last = S[S.length - 1], base = S[0];
+const cur = D.scenarios[0];
+const pct = v => (v * 100).toFixed(0) + "%";
+const f2 = v => v.toFixed(2);
+const sv3 = v => v.toFixed(3).replace(/^0/, "");
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const drop = (base.scen[cur].mean - last.scen[cur].mean) / base.scen[cur].mean;
+
+document.getElementById("h1").textContent = `Goalies score ${Math.round(drop * 100)}% fewer points per start than in ${base.label}, mostly from fewer easy saves`;
+document.getElementById("movesub").textContent =
+  `The same seasons, one stat at a time. Saves per start slid left: teams now take ${last.oth_sog} shots a game from outside the high-danger area, down from ${base.oth_sog} in ${base.label}, while high-danger shots held near ${last.hd_sog}. ` +
+  `Goalies are also stopping fewer of those outside shots (${sv3(base.svp_oth)} then, ${sv3(last.svp_oth)} now), which is most of the save % drop. Goals against per start barely moved.`;
+const rec10 = last.scen["GA −1.0"];
+document.getElementById("rec").innerHTML =
+  `<b>Recommendation: change goals against from −1.2 to −1.0.</b> With league save % falling every season (${sv3(base.sv_pct)} in ${esc(base.label)}, ${sv3(last.sv_pct)} now), ` +
+  `that one change brings goalies back to about where they were: a starting goalie would be worth ${Math.round(rec10.g_to_k * 100)}% of a starting skater ` +
+  `(${Math.round(base.scen[cur].g_to_k * 100)}% in ${esc(base.label)}, ${Math.round(last.scen[cur].g_to_k * 100)}% today), and ${pct(rec10.neg)} of starts would cost points instead of ${pct(last.scen[cur].neg)}.`;
+document.getElementById("figs").innerHTML = [
+  [f2(last.scen[cur].mean), `points per start this season (${f2(base.scen[cur].mean)} in ${base.label})`],
+  [pct(last.scen[cur].neg), `of starts cost points this season (${pct(base.scen[cur].neg)} in ${base.label})`],
+  [Math.round(last.scen[cur].g_to_k * 100) + "%", `starting goalie's value vs. a starting skater (${Math.round(base.scen[cur].g_to_k * 100)}% in ${base.label})`]
+].map(([n, t]) => `<div class="fig"><strong>${n}</strong><span>${esc(t)}</span></div>`).join("");
+
+// ---- ridgelines
+const tip = document.getElementById("tip");
+function showTip(e, html) { tip.innerHTML = html; tip.style.opacity = 1; const x = Math.min(e.clientX + 14, innerWidth - 270); tip.style.left = x + "px"; tip.style.top = (e.clientY + 14) + "px"; }
+function hideTip() { tip.style.opacity = 0; }
+function seasonTip(s) {
+  const c = s.scen[cur];
+  return `<b>${esc(s.label)}${s.partial ? " (to Dec 18)" : ""}</b><br>${s.starts.toLocaleString()} starts · avg ${f2(c.mean)} pts<br>${pct(c.neg)} of starts below zero<br>Save % ${sv3(s.sv_pct)} · ${s.sa_per_start} shots / start`;
+}
+
+function ridge(id, grid, key, opts) {
+  const svg = document.getElementById(id);
+  const draw = () => {
+    const W = svg.clientWidth || 600, small = opts.small;
+    const left = small ? 58 : 78, right = small ? 10 : 70, rowH = small ? 26 : 46, over = small ? 2.4 : 2.6;
+    const top = rowH * over + 6, H = top + rowH * (S.length - 1) + 34;
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("height", H);
+    const x0 = opts.min, x1 = opts.max, X = v => left + (v - x0) / (x1 - x0) * (W - left - right);
+    const peak = Math.max(...S.map(s => Math.max(...s[key])));
+    let out = "";
+    if (opts.diverge) out += `<defs><linearGradient id="g_${id}" gradientUnits="userSpaceOnUse" x1="${X(opts.negAt)}" x2="${X(opts.posAt)}" y1="0" y2="0"><stop offset="0" stop-color="var(--neg)"/><stop offset="${(X(0) - X(opts.negAt)) / (X(opts.posAt) - X(opts.negAt))}" stop-color="var(--mid)"/><stop offset="1" stop-color="var(--pos)"/></linearGradient></defs>`;
+    else out += `<defs><linearGradient id="g_${id}" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="var(--mid)"/><stop offset="1" stop-color="var(--pos)" stop-opacity=".55"/></linearGradient></defs>`;
+    opts.ticks.forEach(t => { out += `<line class="ax" x1="${X(t)}" x2="${X(t)}" y1="${top - rowH * over}" y2="${H - 26}"/><text x="${X(t)}" y="${H - 8}" text-anchor="middle">${opts.fmt(t)}</text>`; });
+    if (opts.diverge) out += `<line class="zero" x1="${X(0)}" x2="${X(0)}" y1="${top - rowH * over}" y2="${H - 26}"/>`;
+    let late = "";
+    S.forEach((s, i) => {
+      const yb = top + rowH * i, d = s[key];
+      let p = `M${X(x0)},${yb}`;
+      grid.forEach((g, j) => { if (g >= x0 && g <= x1) p += `L${X(g).toFixed(1)},${(yb - d[j] / peak * rowH * over).toFixed(1)}`; });
+      p += `L${X(Math.min(grid[grid.length - 1], x1))},${yb}Z`;
+      out += `<path d="${p}" fill="url(#g_${id})" fill-opacity="${s.partial ? .95 : .9}"/><path class="c" d="${p}" fill="none"/>`;
+      out += `<line class="ax" x1="${left}" x2="${W - right}" y1="${yb}" y2="${yb}"/>`;
+      // Labels, averages and hover targets go on top of every curve.
+      late += `<text class="yl" x="${left - 8}" y="${yb - 3}" text-anchor="end">${esc(s.label)}${s.partial && !small ? "*" : ""}</text>`;
+      if (opts.mean) { const m = opts.mean(s); late += `<line class="mean" x1="${X(m)}" x2="${X(m)}" y1="${yb}" y2="${yb - (small ? 10 : 16)}"/>`; if (!small) late += `<text class="ml" x="${W - right + 8}" y="${yb - 3}">${opts.fmt(m)} avg</text>`; }
+      late += `<rect class="hit" data-i="${i}" x="0" y="${yb - rowH}" width="${W}" height="${rowH}"/>`;
+    });
+    svg.innerHTML = out + late;
+    svg.querySelectorAll(".hit").forEach(r => { r.addEventListener("mousemove", e => showTip(e, seasonTip(S[+r.dataset.i]))); r.addEventListener("mouseleave", hideTip); });
+  };
+  const ro = new ResizeObserver(draw); ro.observe(svg);
+}
+ridge("main", D.grid, "density", {min: -8, max: 14, ticks: [-6, -3, 0, 3, 6, 9, 12], fmt: v => (v > 0 ? "+" : "") + (Math.round(v * 100) / 100), diverge: true, negAt: -6, posAt: 10, mean: s => s.scen[cur].mean});
+ridge("r_sv", D.g_sv, "d_sv", {small: true, min: 8, max: 46, ticks: [10, 20, 30, 40], fmt: v => Math.round(v), mean: s => s.sa_per_start - s.ga_per_start});
+ridge("r_ga", D.g_ga, "d_ga", {small: true, min: 0, max: 8, ticks: [0, 2, 4, 6, 8], fmt: v => Math.round(v), mean: s => s.ga_per_start});
+ridge("r_svp", D.g_svp, "d_svp", {small: true, min: .78, max: 1, ticks: [.8, .85, .9, .95, 1], fmt: v => v.toFixed(2).replace(/^0/, ""), mean: s => s.sv_pct});
+
+// ---- season table
+document.getElementById("tbl").innerHTML = `<thead><tr><th>Season</th><th>Save %</th><th>High-danger shots / game</th><th>Other shots / game</th><th>Save % on other shots</th><th>Shots against / start</th><th>GA / start</th><th>Win pts</th><th>Save pts</th><th>GA pts</th><th>SO pts</th><th>Pts / start</th><th>Starts below 0</th><th>Starts ≤ −3</th></tr></thead><tbody>` +
+  S.map(s => { const c = s.components, sc = s.scen[cur]; return `<tr class="${s.partial ? "now" : ""}"><td>${esc(s.label)}${s.partial ? "*" : ""}</td><td>${sv3(s.sv_pct)}</td><td>${s.hd_sog}</td><td>${s.oth_sog}</td><td>${sv3(s.svp_oth)}</td><td>${s.sa_per_start}</td><td>${f2(s.ga_per_start)}</td><td>+${f2(c.W)}</td><td>+${f2(c.SV)}</td><td>${f2(c.GA)}</td><td>+${f2(c.SO)}</td><td>${f2(sc.mean)}</td><td>${pct(sc.neg)}</td><td>${(sc.bad * 100).toFixed(1)}%</td></tr>`; }).join("") +
+  `</tbody>`;
+
+document.querySelectorAll('.bl').forEach(e => e.textContent = base.label);
+// ---- tails
+const T = D.tails, tb = T.by_season, t0 = tb[0], tn = tb[tb.length - 1];
+document.getElementById("tailsub").textContent = `Starts are more likely to go badly and much less likely to go big than a few seasons ago: fewer shots means fewer chances to pile up saves. Goalie lists need ${T.min_starts}+ starts (${T.n_qual} goalies qualify), so they're small samples.`;
+document.getElementById("tailfigs").innerHTML = [
+  [pct(tn.neg), `of starts below zero (${pct(t0.neg)} in ${t0.label})`],
+  [(tn.disaster * 100).toFixed(1) + "%", `of starts at −3 or worse (${(t0.disaster * 100).toFixed(1)}% in ${t0.label})`],
+  [(tn.big * 100).toFixed(1) + "%", `of starts at +8 or better (${(t0.big * 100).toFixed(1)}% in ${t0.label})`]
+].map(([n, t]) => `<div class="fig" style="border-color:var(--ink)"><strong>${n}</strong><span>${esc(t)}</span></div>`).join("");
+const flyMax = .25;
+document.getElementById("fly").innerHTML = `<div class="flyr flyh"><span style="text-align:right">Below zero</span><b></b><span>+8 or better</span></div>` +
+  tb.map(s => `<div class="flyr"><div class="l"><span>${pct(s.neg)}</span><div class="bn" style="width:${s.neg / flyMax * 80}%"></div></div><b>${esc(s.label)}</b><div class="r"><div class="bp" style="width:${s.big / flyMax * 80}%"></div><span>${(s.big * 100).toFixed(1)}%</span></div></div>`).join("");
+const gtab = (rows, lead) => `<thead><tr><th>Goalie</th><th>Team</th><th>Starts</th><th>${lead === "neg" ? "Below 0" : "+8 or better"}</th><th>${lead === "neg" ? "−3 or worse" : "Below 0"}</th><th>Avg pts</th><th>Save %</th></tr></thead><tbody>` +
+  rows.map(r => `<tr><td>${esc(r.name)}</td><td>${esc(r.team)}</td><td>${r.starts}</td><td>${lead === "neg" ? `${r.neg} (${pct(r.neg_rate)})` : `${r.big} (${pct(r.big_rate)})`}</td><td>${lead === "neg" ? r.disaster : r.neg}</td><td>${f2(r.avg)}</td><td>${sv3(r.svp)}</td></tr>`).join("") + "</tbody>";
+document.getElementById("worstsub").textContent = "Highest share of starts below zero.";
+document.getElementById("bestsub").textContent = "Highest share of starts at +8 or better.";
+document.getElementById("t_worst").innerHTML = gtab(T.worst_goalies, "neg");
+document.getElementById("t_best").innerHTML = gtab(T.best_goalies, "big");
+const teams = T.teams, pick = [...teams.slice(0, 5), ...teams.slice(-5)];
+document.getElementById("t_teams").innerHTML = `<thead><tr><th>Team</th><th>Avg pts / start</th><th>Starts below 0</th><th>+8 or better</th><th>Shots against / start</th><th>GA / start</th></tr></thead><tbody>` +
+  pick.map((r, i) => `<tr${i === 5 ? ' style="border-top:2px solid var(--mute)"' : ""}><td>${esc(r.team)}</td><td>${f2(r.avg)}</td><td>${pct(r.neg)}</td><td>${pct(r.big)}</td><td>${r.sa.toFixed(1)}</td><td>${f2(r.ga)}</td></tr>`).join("") + "</tbody>";
+const glist = (id, rows) => document.getElementById(id).innerHTML = rows.map(r => `<li><span>${esc(r.name)} (${esc(r.team)}) vs ${esc(r.opp)}, ${esc(r.date.slice(5).replace("-", "/"))}: ${r.GA} GA on ${r.SA} shots</span><span>${r.fp > 0 ? "+" : ""}${r.fp.toFixed(1)}</span></li>`).join("");
+glist("g_worst", T.worst_games); glist("g_best", T.best_games);
+
+// ---- scenarios
+document.getElementById("startdef").textContent = `Average season points of the top ${2 * D.teams} goalies ÷ the top ${10 * D.teams} skaters (the starters in a ${D.teams}-team league).`;
+document.getElementById("scensub").textContent = `The ${last.label} season so far, re-scored under each option. Wins (+3) and shutouts (+2) stay the same in every option.`;
+const names = D.scenarios;
+function bars(id, val, fmt, ref, max) {
+  document.getElementById(id).innerHTML = names.map(n => { const v = val(last.scen[n]); return `<div class="bar"><span>${esc(n)}</span><div class="track"><div class="fill${n === cur ? " cur" : ""}" style="width:${v / max * 100}%"></div><div class="ref" style="left:${ref / max * 100}%"></div></div><span>${fmt(v)}</span></div>`; }).join("");
+}
+bars("b_ratio", c => c.g_to_k, v => Math.round(v * 100) + "%", base.scen[cur].g_to_k, 1.25);
+bars("b_neg", c => c.neg, pct, base.scen[cur].neg, .25);
+document.getElementById("stbl").innerHTML = `<thead><tr><th>Option (${esc(last.label)})</th><th>Pts / start</th><th>Starts below 0</th><th>Starts ≤ −3</th><th>Goalie vs. skater value</th><th>Same option, ${base.label}</th></tr></thead><tbody>` +
+  names.map(n => { const c = last.scen[n]; return `<tr class="${n === cur ? "now" : ""}"><td>${esc(n)}</td><td>${f2(c.mean)}</td><td>${pct(c.neg)}</td><td>${(c.bad * 100).toFixed(1)}%</td><td>${Math.round(c.g_to_k * 100)}%</td><td>${Math.round(base.scen[n].g_to_k * 100)}%</td></tr>`; }).join("") + `</tbody>`;
+
+// ---- takeaways
+const c10 = last.scen["GA −1.0"], s30 = last.scen["SV 0.3"], mix = last.scen["SV 0.3 + GA −1.6"], c08 = last.scen["GA −0.8"];
+document.getElementById("take").innerHTML = `<ul>
+<li><b>The feeling is right.</b> A start is worth ${f2(last.scen[cur].mean)} points this season vs. ${f2(base.scen[cur].mean)} in ${base.label}, and ${pct(last.scen[cur].neg)} of starts now cost points (${pct(base.scen[cur].neg)} then).</li>
+<li><b>Goals against isn't the main cause.</b> GA per start is nearly flat (${f2(base.ga_per_start)} to ${f2(last.ga_per_start)}); save points are what's shrinking (+${f2(base.components.SV)} to +${f2(last.components.SV)} a start), because teams take fewer easy shots. A GA change still helps, but it treats the symptom.</li>
+<li><b>GA −1.0</b> roughly restores ${base.label}'s balance: starting goalies at ${Math.round(c10.g_to_k * 100)}% of a starting skater (${Math.round(base.scen[cur].g_to_k * 100)}% in ${base.label}), and ${pct(c10.neg)} of starts below zero.</li>
+<li><b>SV +0.3</b> targets the actual cause (fewer saves) but is a big jump, since saves only come in steps of 0.1: about +${f2(s30.mean - last.scen[cur].mean)} points a start, putting starting goalies at ${Math.round(s30.g_to_k * 100)}% of a starting skater, with ${pct(s30.neg)} of starts below zero. It rewards busy goalies most.</li>
+<li><b>SV +0.3 with GA −1.6</b> keeps the save-volume fix but pays for part of it with a stiffer goal penalty: ${Math.round(mix.g_to_k * 100)}% of a starting skater, ${pct(mix.neg)} of starts below zero. Bad nights hurt a little more than today (${(mix.bad * 100).toFixed(1)}% of starts at −3 or worse, vs. ${(last.scen[cur].bad * 100).toFixed(1)}% now), so it raises goalie value without making them safer.</li>
+<li><b>GA −0.8</b> goes further, making goalies close to skaters (${Math.round(c08.g_to_k * 100)}%) and making a negative night rare (${pct(c08.neg)}).</li>
+</ul>`;
+}
+</script>
+</body>
+</html>

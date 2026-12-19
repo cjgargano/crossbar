@@ -1,7 +1,13 @@
-"""Research page: one-off analyses written up as claude.ai pages, with links.
+"""Research page: one-off analyses written up as stand-alone HTML reports.
 
-Each write-up lives at a private claude.ai link (shared from that page's Share menu).
+Each write-up lives in the repo under ``research/<name>/`` (analysis script, any
+template/build step, and the finished ``index.html``; see ``research/README.md``).
+The page shows the report inline and offers it as a download. A claude.ai copy, if
+one was made for sharing, is an optional extra link.
 To add one, append a :class:`Research` entry to :data:`RESEARCH` with:
+
+* ``path`` - the report's HTML file, relative to the repo root,
+* ``share_url`` - optional claude.ai (or other) link for sending it to someone,
 
 * ``category`` - one broad bucket (see :data:`CATEGORIES`; add a new one if none fits),
 * ``tags`` - a few short labels shown on the card and offered as filters,
@@ -17,10 +23,15 @@ from __future__ import annotations
 import unicodedata
 from dataclasses import dataclass
 from datetime import date
+from pathlib import Path
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 from src.ui.theme import page_header
+
+ROOT = Path(__file__).resolve().parents[2]
+REPORT_HEIGHT = 900  # px; the report scrolls inside this frame
 
 CATEGORIES = ("League rules", "Player analysis", "Team analysis", "Draft & waivers", "Data & methods")
 
@@ -28,13 +39,18 @@ CATEGORIES = ("League rules", "Player analysis", "Team analysis", "Draft & waive
 @dataclass(frozen=True)
 class Research:
     title: str
-    url: str
+    path: str
     description: str
     category: str
     published: date
     updated: date | None = None
     tags: tuple[str, ...] = ()
     keywords: tuple[str, ...] = ()
+    share_url: str | None = None
+
+    @property
+    def file(self) -> Path:
+        return ROOT / self.path
 
     @property
     def last_changed(self) -> date:
@@ -44,7 +60,8 @@ class Research:
 RESEARCH: list[Research] = [
     Research(
         title="Goalie scoring review",
-        url="https://claude.ai/artifact/Btya88Za9Jy6UdAMrYMr7E",
+        path="research/goalie_scoring_review/index.html",
+        share_url="https://claude.ai/artifact/Btya88Za9Jy6UdAMrYMr7E",
         description="Recommends changing goals against from −1.2 to −1.0: with league save % falling every season, "
                     "that restores goalies to about their 2022-23 value. Five seasons of goalie starts scored with our "
                     "settings (points per start down 20%), this season's bad and big nights by goalie and team, and "
@@ -58,7 +75,8 @@ RESEARCH: list[Research] = [
     ),
     Research(
         title="Denver Barkey at center",
-        url="https://claude.ai/artifact/Rg4Fzxf6yC3C31QkB9kazf",
+        path="research/barkey_at_center/index.html",
+        share_url="https://claude.ai/artifact/Rg4Fzxf6yC3C31QkB9kazf",
         description="The case for C eligibility: faceoffs taken in every game this season show Barkey has centered "
                     "Philadelphia's third line since Nov 21 (10 of his last 13 games, 79% of his ice time).",
         category="Player analysis",
@@ -97,19 +115,34 @@ def _dates(r: Research) -> str:
 
 
 def _card(r: Research) -> None:
+    exists = r.file.is_file()
     with st.container(border=True):
         left, right = st.columns([5, 1], vertical_alignment="center")
         with left:
-            st.markdown(f"#### [{r.title}]({r.url})")
+            st.markdown(f"#### {r.title}")
             st.write(r.description)
             st.caption(f"**{r.category}** · {_dates(r)}")
-            st.pills("Tags", list(r.tags), key=f"tags_{r.url}", label_visibility="collapsed", disabled=True)
-        right.link_button("Open", r.url, icon=":material/open_in_new:", width="stretch")
+            st.pills("Tags", list(r.tags), key=f"tags_{r.path}", label_visibility="collapsed", disabled=True)
+        with right:
+            reading = st.toggle("Read here", key=f"read_{r.path}", disabled=not exists)
+            if exists:
+                st.download_button("Download", r.file.read_bytes(), file_name=f"{r.file.parent.name}.html",
+                                   mime="text/html", icon=":material/download:", key=f"dl_{r.path}",
+                                   width="stretch")
+            if r.share_url:
+                st.link_button("Share link", r.share_url, icon=":material/open_in_new:", width="stretch",
+                               help="Copy on claude.ai, private until shared from its Share menu.")
+        if not exists:
+            st.warning(f"Report file not found: `{r.path}`", icon=":material/error:")
+        elif reading:
+            st.caption(f"`{r.path}`: open the file in any browser for a full-window view.")
+            components.html(r.file.read_text(encoding="utf-8"), height=REPORT_HEIGHT, scrolling=True)
 
 
 def render() -> None:
     page_header("Research", "Research & reports",
-                "Write-ups of one-off analyses. Each opens as its own page on claude.ai, where it can be shared.")
+                "Write-ups of one-off analyses, stored in the repo's research/ folder. "
+                "Read one here, download it, or open the file in a browser.")
 
     all_tags = sorted({t for r in RESEARCH for t in r.tags})
     used_categories = [c for c in CATEGORIES if any(r.category == c for r in RESEARCH)]
@@ -136,4 +169,3 @@ def render() -> None:
         st.info("Nothing matches. Try fewer words or clear a filter.", icon=":material/search_off:")
     for r in shown:
         _card(r)
-    st.caption("Links are private to the owner until shared from the page's Share menu on claude.ai.")
