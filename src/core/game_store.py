@@ -56,7 +56,8 @@ TABLES = ("games", "skaters", "goalies", "teams", "shots")
 #   3 - blocked attempts get no danger level (unreliable location)
 #   4 - goalies who went in briefly with 0:00 boxscore ice time count as played
 #   5 - ... only with 20+ seconds of shift time
-SCHEMA_VERSION = 5
+#   6 - ... and only if no teammate is credited with the whole game
+SCHEMA_VERSION = 6
 
 RECHECK_DAYS = 3            # re-fetch games this recent to pick up stat corrections ...
 RECHECK_AFTER_HOURS = 6     # ... at most this often
@@ -241,19 +242,29 @@ def parse_game(game: dict[str, Any], box: dict, pbp: dict, shifts: pd.DataFrame 
     # Goalies: the win goes to the winning team's goalie in net for the game-winning goal
     # (in a shootout, the one who finished the game); a shutout needs the whole game alone.
     # The boxscore sometimes shows 0:00 for a goalie who went in briefly; the shift chart
-    # has his time, and the NHL counts the appearance (but not shift-chart blips of a few
-    # seconds: under MIN_GOALIE_SHIFT_SECONDS doesn't count).
+    # has his time, and the NHL counts the appearance. Not counted: shift-chart blips
+    # under MIN_GOALIE_SHIFT_SECONDS, and shifts for a backup whose teammate is credited
+    # with the whole game (shift-chart errors).
     shift_secs: dict[int, int] = {}
     if shifts is not None and not shifts.empty:
         shift_secs = (shifts["end_s"] - shifts["start_s"]).groupby(shifts["player_id"]).sum().astype(int).to_dict()
 
-    def goalie_toi(p: dict) -> int:
+    game_secs = int(shifts["end_s"].max()) if shifts is not None and not shifts.empty else 3600
+
+    def goalie_toi(p: dict, team_goalies: list[dict]) -> int:
+        box = toi_seconds(p.get("toi"))
+        if box:
+            return box
         from_shifts = shift_secs.get(int(p["playerId"]), 0)
-        return toi_seconds(p.get("toi")) or (from_shifts if from_shifts >= MIN_GOALIE_SHIFT_SECONDS else 0)
+        teammates = sum(toi_seconds(o.get("toi")) for o in team_goalies if o["playerId"] != p["playerId"])
+        if from_shifts < MIN_GOALIE_SHIFT_SECONDS or teammates >= game_secs - MIN_GOALIE_SHIFT_SECONDS:
+            return 0
+        return from_shifts
 
     goalie_rows = []
     for side, team in (("awayTeam", away), ("homeTeam", home)):
-        played = [p for p in stats.get(side, {}).get("goalies", []) if goalie_toi(p) > 0]
+        dressed = stats.get(side, {}).get("goalies", [])
+        played = [p for p in dressed if goalie_toi(p, dressed) > 0]
         win_goalie = None
         if winner == team and played:
             if len(played) == 1:
@@ -277,7 +288,7 @@ def parse_game(game: dict[str, Any], box: dict, pbp: dict, shifts: pd.DataFrame 
                 "SO": int(against == 0 and len(played) == 1),
                 "GA": p.get("goalsAgainst", 0), "SA": p.get("shotsAgainst", 0), "SV": p.get("saves", 0),
                 "ev_GA": p.get("evenStrengthGoalsAgainst", 0), "pp_GA": p.get("powerPlayGoalsAgainst", 0),
-                "sh_GA": p.get("shorthandedGoalsAgainst", 0), "toi_sec": goalie_toi(p),
+                "sh_GA": p.get("shorthandedGoalsAgainst", 0), "toi_sec": goalie_toi(p, dressed),
                 **{c: count(goalie_danger, pid, c) for c in goalie_danger.columns},
             })
 

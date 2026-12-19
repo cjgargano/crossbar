@@ -93,8 +93,8 @@ def check_totals(client: NHLClient, store: GameStore, season: int) -> int:
                                  "store": round(pct, 4)})
         for p in data.get("goalies", []):
             key = (team, p["playerId"])
-            nhl = {"GP": p["gamesPlayed"], "W": p["wins"], "SO": p["shutouts"], "GA": p["goalsAgainst"],
-                   "SV": p["saves"], "SA": p["shotsAgainst"]}
+            nhl = {"GP": p.get("gamesPlayed", 0), "W": p.get("wins", 0), "SO": p.get("shutouts", 0), "GA": p.get("goalsAgainst", 0),
+                   "SV": p.get("saves", 0), "SA": p.get("shotsAgainst", 0)}
             ours = mine_gk.loc[key] if key in mine_gk.index else None
             for stat, val in nhl.items():
                 got = int(ours[stat]) if ours is not None else 0
