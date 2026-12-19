@@ -32,8 +32,11 @@ GOALIE_STATS = ("W", "GA", "SV", "SO")
 MIN_GP = {"season": 1, "L7": 2, "L14": 3, "L30": 5}
 
 # Weights for blending windows into proj_fp_pg. Missing windows (too few games) are
-# dropped and the remaining weights renormalised.
-BLEND_WEIGHTS = {"season": 0.5, "L30": 0.3, "L14": 0.2}
+# dropped and the remaining weights renormalised. Chosen by backtest (Nov 1 - Dec 11,
+# 2026): predicting each player's next-week FP/G, more season weight beat more recent
+# weight for skaters and goalies alike; 70/20/10 keeps nearly all of season-only's
+# accuracy while still reacting to real role changes. An L7 term made it worse.
+BLEND_WEIGHTS = {"season": 0.7, "L30": 0.2, "L14": 0.1}
 
 
 # ---------------------------------------------------------------------- helpers

@@ -13,6 +13,7 @@ import pandas as pd
 import streamlit as st
 
 from src.puck.linemates import LINEMATE_GAMES, MIN_PP_SHARE, Linemate, TeamLines, player_lines, short_name
+from src.puck.player_form import BLEND_WEIGHTS
 from src.puck.roster import POSITIONS, STARTING_SLOTS, STATUSES, RosterPlayer, default_positions
 from src.puck.snapshot import WeeklySnapshot
 from src.ui.data import COMPARE_WINDOWS, DEFAULT_WINDOW, load_team_lines
@@ -299,8 +300,9 @@ def render() -> None:
                  column_config={"Flags": st.column_config.TextColumn("Flags", width="large")})
     st.caption(f"FP/G = fantasy points per game under your league scoring. Trend = last {n} days minus season "
                "(▲ hotter, ▼ colder; blank if he hasn't played enough games in the window). "
-               "Proj FP/G and the start/sit plan always use the blend of season (50%), last 30 days (30%) and "
-               "last 14 days (20%), whichever window is selected. Goalie points are weighted by how often "
+               f"Proj FP/G and the start/sit plan always use the blend of season ({BLEND_WEIGHTS['season']:.0%}), "
+               f"last 30 days ({BLEND_WEIGHTS['L30']:.0%}) and last 14 days ({BLEND_WEIGHTS['L14']:.0%}), "
+               "whichever window is selected. Goalie points are weighted by how often "
                "they've been starting.")
 
     st.markdown("**Summary by position**")

@@ -119,7 +119,10 @@ def _projections() -> None:
            "most weight because short windows are noisy.",
            rf"\text{{Proj FP/G}} = {w['season']}\,\text{{FP/G}}_{{season}} + {w['L30']}\,\text{{FP/G}}_{{30d}}"
            rf" + {w['L14']}\,\text{{FP/G}}_{{14d}}",
-           note="The 7-day window is shown for comparison but isn't part of the projection.")
+           note="These weights were chosen by replaying this season: projecting every player from the games "
+                "before each day (Nov 1 – Dec 11) and comparing with what he scored the next week. More season "
+                "weight predicted better than more recent weight, for skaters and goalies. The 7-day window is "
+                "shown for comparison but isn't part of the projection; adding it made predictions worse.")
 
     metric("Base pts", "Lineup → Start / sit by night",
            "Expected points for one game against an **average** opponent. For skaters this is Proj FP/G. For "

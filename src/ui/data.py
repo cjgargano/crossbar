@@ -29,7 +29,7 @@ COMPARE_WINDOWS = {"Last 7 days": 7, "Last 14 days": 14, "Last 30 days": 30}
 DEFAULT_WINDOW = "Last 14 days"
 
 # Bump when WeeklySnapshot's contents change so a running app drops stale cached copies.
-SNAPSHOT_VERSION = 7
+SNAPSHOT_VERSION = 8
 
 
 @st.cache_resource
