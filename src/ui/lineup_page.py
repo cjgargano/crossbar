@@ -12,9 +12,11 @@ from datetime import date
 import pandas as pd
 import streamlit as st
 
+from src.puck.lineup_optimizer import Candidate, optimal_lineup
 from src.puck.roster import STARTING_SLOTS, RosterPlayer
 from src.puck.schedule import slate_tier
 from src.puck.snapshot import WeeklySnapshot
+from src.ui.data import snipe_forecast
 from src.ui.roster_state import page_data, show_issues, week_at_a_glance, week_subtitle
 from src.ui.theme import (
     BLUE,
@@ -41,6 +43,46 @@ def _night_label(d: date, snap: WeeklySnapshot) -> str:
     return f"{TIER_DOT[tier]} {d:%a %d} · {n} games ({tier})"
 
 
+def _blank_na(v: float) -> str:
+    return "–" if pd.isna(v) else f"{v:.2f}"
+
+
+def _snipe_values(tonight: pd.DataFrame, by_id: dict[int, RosterPlayer], day: date,
+                  fc: pd.DataFrame | None) -> pd.Series:
+    """SNIPE's expected points for tonight's skaters (NaN for goalies and anyone it has no row for)."""
+    if fc is None:
+        return pd.Series(float("nan"), index=tonight.index)
+    snipe = fc[fc["date"] == day].drop_duplicates("player_id").set_index("player_id")["snipe_fp"]
+    vals = tonight["player_id"].map(snipe)
+    goalie = tonight["player_id"].map(lambda i: by_id[i].is_goalie).astype(bool)
+    return vals.astype(float).where(~goalie)
+
+
+def _snipe_changes(tonight: pd.DataFrame, by_id: dict[int, RosterPlayer]) -> tuple[list[str], list[str]]:
+    """Who SNIPE would start that the plan benches, and vice versa.
+
+    Re-runs the lineup optimiser with SNIPE's numbers for skaters it covers (everyone else,
+    goalies included, keeps the current projection).
+    """
+    ok = tonight[tonight["slot"] != "OUT"]
+    value = ok["SNIPE pts"].fillna(ok["value"])
+    lineup = optimal_lineup([Candidate(int(i), tuple(by_id[i].positions), float(v))
+                             for i, v in zip(ok["player_id"], value)])
+    planned = set(ok.loc[ok["slot"].isin(STARTING_SLOTS.keys()), "player_id"])
+    snipe = set(lineup)
+    name = lambda i: by_id[i].name  # noqa: E731
+    return sorted(map(name, snipe - planned)), sorted(map(name, planned - snipe))
+
+
+def _snipe_caption(fc: pd.DataFrame | None) -> str:
+    if fc is None:
+        return ("SNIPE pts (beta) appear here after running `python -m scripts.update_snipe`.")
+    made, fitted = pd.Timestamp(fc["made_at"].iloc[0]), pd.Timestamp(fc["model_fitted"].iloc[0])
+    return (f"SNIPE pts (beta) = the per-game model from the SNIPE research notebook, shown next to the "
+            f"current projection for comparison; the plan still uses Proj pts. Forecast made "
+            f"{made:%b %d %H:%M}, model fitted {fitted:%b %d}. Blank for goalies.")
+
+
 def _daily_start_sit(roster: list[RosterPlayer], nightly: pd.DataFrame, snap: WeeklySnapshot,
                      days: list[date]) -> None:
     by_id = {p.player_id: p for p in roster}
@@ -56,6 +98,9 @@ def _daily_start_sit(roster: list[RosterPlayer], nightly: pd.DataFrame, snap: We
     tonight["Matchup"] = tonight["rating"].map(MATCHUP_LABEL)
     tonight["Base pts"] = tonight["base"]
     tonight["Proj pts"] = tonight["value"]
+    fc = snipe_forecast()
+    tonight["SNIPE pts"] = _snipe_values(tonight, by_id, day, fc)
+    tonight["SNIPE txt"] = tonight["SNIPE pts"].map(_blank_na)   # the grid shows a blank number as "None"
 
     start = tonight[tonight["slot"].isin(STARTING_SLOTS.keys())].copy()
     start = start.assign(order=start["slot"].map(SLOT_ORDER)).sort_values(["order", "value"], ascending=[True, False])
@@ -63,19 +108,21 @@ def _daily_start_sit(roster: list[RosterPlayer], nightly: pd.DataFrame, snap: We
     out = tonight[tonight["slot"] == "OUT"]
     no_game = [p.name for p in roster if p.on_active_roster and p.player_id not in set(tonight["player_id"])]
 
-    left, right = st.columns([3, 2])
+    left, right = st.columns([11, 9])
     with left:
         st.markdown(f"**Start** · {len(start)} of {sum(STARTING_SLOTS.values())} slots filled · "
                     f"{start['value'].sum():.1f} projected pts")
-        st.dataframe(styled(start.rename(columns={"slot": "Slot"})[["Slot", "Player", "Opponent", "Matchup", "Base pts",
-                                                                    "Proj pts"]], pos_cols=["Slot"]),
+        cols = ["Slot", "Player", "Opponent", "Matchup", "Base pts", "Proj pts", "SNIPE txt"]
+        st.dataframe(styled(start.rename(columns={"slot": "Slot"})[cols].rename(columns={"SNIPE txt": "SNIPE pts"}),
+                            pos_cols=["Slot"]),
                      hide_index=True, width="stretch", height=fit_height(len(start)))
     with right:
         st.markdown("**Sit** · has a game but outscored at his positions")
         if sit.empty:
             st.caption("Nobody with a game is left on the bench.")
         else:
-            st.dataframe(styled(sit[["Player", "Pos", "Opponent", "Matchup", "Proj pts"]], pos_cols=["Pos"]),
+            st.dataframe(styled(sit[["Player", "Pos", "Opponent", "Proj pts", "SNIPE txt"]]
+                                .rename(columns={"SNIPE txt": "SNIPE pts"}), pos_cols=["Pos"]),
                          hide_index=True,
                          width="stretch", height=fit_height(len(sit)))
         if not out.empty:
@@ -85,6 +132,14 @@ def _daily_start_sit(roster: list[RosterPlayer], nightly: pd.DataFrame, snap: We
     st.caption("Base pts = expected points against an average opponent. Proj pts adjusts for tonight's opponent: "
                "skaters by how many goals the opponent allows, goalies by how many it scores (70% season, "
                "20% last 30 days, 10% last 14 days). Matchup: 🟢 easy · 🟡 average · 🔴 tough.")
+    if fc is not None and tonight["SNIPE pts"].notna().any():
+        add, drop = _snipe_changes(tonight, by_id)
+        if add or drop:
+            parts = ([f"start {', '.join(add)}"] if add else []) + ([f"bench {', '.join(drop)}"] if drop else [])
+            st.markdown(f"**SNIPE would change tonight's lineup:** {'; '.join(parts)}.")
+        else:
+            st.markdown("**SNIPE agrees with tonight's lineup.**")
+    st.caption(_snipe_caption(fc))
 
 
 def _plan_group(title: str, players: list[RosterPlayer], nightly: pd.DataFrame,

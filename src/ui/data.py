@@ -83,6 +83,23 @@ def load_game_points(skater_ids: tuple[int, ...], goalie_ids: tuple[int, ...], s
     return game_points(game_store(), list(skater_ids), list(goalie_ids), start, end)
 
 
+@st.cache_data(show_spinner=False)
+def _snipe_forecast(mtime: float) -> pd.DataFrame | None:
+    from src.snipe.forecast import load_forecast
+    return load_forecast()
+
+
+def snipe_forecast() -> pd.DataFrame | None:
+    """The latest SNIPE per-game forecast (scripts/update_snipe.py), or None if it hasn't run.
+
+    Cached per file version, so a new forecast shows up on the next page load.
+    """
+    from src.snipe.forecast import FORECAST_PATH
+    if not FORECAST_PATH.exists():
+        return None
+    return _snipe_forecast(FORECAST_PATH.stat().st_mtime)
+
+
 @st.cache_data(ttl=6 * 3600, show_spinner=False)
 def load_player_pool() -> pd.DataFrame:
     """Every player on a current NHL roster: player_id, name, team, position."""

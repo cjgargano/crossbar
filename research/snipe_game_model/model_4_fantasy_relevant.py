@@ -98,8 +98,8 @@ def with_shift(model: GameModel, tr: pd.DataFrame, cut: pd.Timestamp, rows: pd.D
     for the app's out-of-sample shift. It's applied the same way to every version.
     """
     recent = tr[tr["date"] >= cut - pd.Timedelta(days=42)]
-    model.set_shift(recent)
-    return model.predict(rows).to_numpy()
+    shift = float((recent["y_fp"] - model.predict_raw(recent)).mean()) if len(recent) else 0.0
+    return model.predict_raw(rows).to_numpy() + shift
 
 
 def main() -> None:

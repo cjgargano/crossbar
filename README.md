@@ -70,6 +70,17 @@ CROSSBAR keeps its own copy of every completed NHL game's stats on this computer
 
 The NHL feeds have no injury data, so [src/snipe/absences.py](src/snipe/absences.py) works out each skater's absences from the stored games: stretches of team games he didn't play, with a best guess at why (`injury`, `scratch` or `unclear`), whether he left the game before it early, and per-season flags for a significant injury (10+ games) and nagging injuries (3+ short absences). It's calculated on demand, not stored, and can't tell an injury from a suspension or illness. Goalies aren't included.
 
+### SNIPE per-game forecast (beta)
+
+The Lineup page's **SNIPE pts** column is a second opinion from the SNIPE per-game model (see the research notebook). The app doesn't fit the model itself. Run this after the game store is up to date:
+
+```powershell
+python -m scripts.update_snipe            # refit if the model is over a week old, then forecast the next 14 days
+python -m scripts.update_snipe --refit    # refit now (a few minutes)
+```
+
+It saves the model to `data/snipe/game_model.joblib` and the forecast to `data/snipe/forecast.parquet`. It also logs every forecast to `data/snipe/forecast_log/` so the predictions can be scored against actual results later. Without a forecast the column stays blank.
+
 ## Project structure
 
 ```
@@ -78,6 +89,8 @@ crossbar/
 ├── scripts/
 │   ├── yahoo_auth.py       # one-time Yahoo OAuth sign-in and connection check
 │   ├── update_games.py     # download completed NHL games into the local game store
+│   ├── update_players.py   # NHL player profiles (birth date, draft, career) for SNIPE research
+│   ├── update_snipe.py     # refit the SNIPE per-game model and forecast the next 14 days
 │   └── nhl_snapshot.py     # weekly slate, team schedules, player form (public NHL data)
 ├── research/               # stand-alone HTML reports + the scripts that build them (see research/README.md)
 ├── src/
@@ -101,7 +114,10 @@ crossbar/
 │   ├── ui/                 # Streamlit pages (Team Profile, Lineup, NHL Trends Snapshot, Research), theme
 │   ├── banner/             # Phase 2: league history
 │   └── snipe/              # Phase 3: predictive models
-│       └── absences.py     #   absence history (likely injuries) from the game store
+│       ├── absences.py     #   absence history (likely injuries) from the game store
+│       ├── features.py     #   per-game modelling table (pre-game features only), incl. upcoming games
+│       ├── game_model.py   #   the per-stat per-game model the app uses
+│       └── forecast.py     #   weekly refit + forecasts for upcoming games
 ├── .env.example            # template for local credentials
 └── requirements.txt
 ```

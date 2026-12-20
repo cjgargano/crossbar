@@ -58,6 +58,9 @@ entry; the per-game table comes from `src/snipe/features.py` and player profiles
 .venv\Scripts\python research\snipe_game_model\model_2_iteration.py      # entry 2 models (~45 min)
 .venv\Scripts\python research\snipe_game_model\model_3_slim_tune.py      # entry 3 slim + tune (~30 min, resumable)
 .venv\Scripts\python research\snipe_game_model\model_4_fantasy_relevant.py # entry 4 top-300 players (~25 min, resumable)
+.venv\Scripts\python research\snipe_game_model\model_5_calibration.py    # entry 5 calibration (~1 min, needs entry 4's predictions)
+.venv\Scripts\python research\snipe_game_model\model_6_star_gap.py      # entry 6 star gap (~15 min, resumable)
+.venv\Scripts\python -m scripts.update_snipe                            # the app's weekly refit + 14-day forecast
 ```
 
 When adding to it, add a new "Entry N · date" block under Findings, update the

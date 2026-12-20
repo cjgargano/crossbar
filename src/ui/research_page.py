@@ -66,14 +66,17 @@ RESEARCH: list[Research] = [
                     "tested (entry 2: close start/sit calls won 54.3% vs 52.3%; forward/defense splits added nothing). "
                     "Entry 3: lean features and smoother settings; game-day lineup info adds almost nothing. "
                     "Entry 4: training only on the top 300 fantasy players doesn't help, but among them the model "
-                    "wins 54.1% of close calls vs 51.4% for the current projection.",
+                    "wins 54.1% of close calls vs 51.4% for the current projection. Entry 5: a rating-based "
+                    "calibration halves the model's under-rating of the best players. Entry 6: the rating becomes "
+                    "a model feature, and SNIPE pts now appear next to Proj pts on the Lineup page (refit weekly).",
         category="Data & methods",
         published=date(2026, 12, 20),
         tags=("SNIPE", "Modeling", "Skaters", "Methodology", "Living document", "Multi-season"),
         keywords=("prediction", "projection", "baseline", "70/20/10", "gradient boosting", "ridge", "noise",
                   "regression to the mean", "shooting %", "ice time", "power play", "age", "aging curve",
                   "draft pick", "experience", "rookies", "EDA", "features", "backtest", "start/sit", "add/drop",
-                  "per-stat", "components", "top 300", "fantasy-relevant", "calibration", "forwards", "defensemen", "walk-forward", "linemates", "goalie", "injury"),
+                  "per-stat", "components", "top 300", "fantasy-relevant", "calibration", "forwards", "defensemen", "walk-forward", "linemates", "goalie", "injury",
+                  "forecast", "SNIPE pts", "side by side", "weekly refit", "stars"),
     ),
     Research(
         title="Goalie scoring review",

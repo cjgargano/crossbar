@@ -52,18 +52,24 @@ DAY = np.timedelta64(1, "D")
 
 # ---------------------------------------------------------------------- window sums
 
-def _window_sums(df: pd.DataFrame, key: str, cols: list[str], start: np.ndarray) -> pd.DataFrame:
+def _window_sums(df: pd.DataFrame, key: str, cols: list[str], start: np.ndarray,
+                 end: np.ndarray | None = None) -> pd.DataFrame:
     """Sums of ``cols`` over each row's earlier rows of the same ``key`` dated on/after ``start``.
 
-    ``df`` must be sorted by (key, date). The window is [start, this row's date):
-    games on the row's own date are excluded.
+    ``df`` must be sorted by (key, date). The window is [start, end), where ``end`` defaults
+    to the row's own date (games on that date are excluded). An earlier ``end`` freezes an
+    upcoming game's windows at the forecast date.
     """
     codes = pd.factorize(df[key])[0].astype(np.int64)
     days = (df["date"].values.astype("datetime64[D]") - np.datetime64("2000-01-01")).astype(np.int64)
     k = codes * 100_000 + days
     k_start = codes * 100_000 + (start.astype("datetime64[D]") - np.datetime64("2000-01-01")).astype(np.int64)
     lo = np.searchsorted(k, k_start, side="left")
-    hi = np.searchsorted(k, k, side="left")
+    if end is None:
+        k_end = k
+    else:
+        k_end = codes * 100_000 + (end.astype("datetime64[D]") - np.datetime64("2000-01-01")).astype(np.int64)
+    hi = np.searchsorted(k, k_end, side="left")
     vals = df[cols].to_numpy(dtype=float)
     cs = np.vstack([np.zeros((1, len(cols))), np.nancumsum(vals, axis=0)])
     return pd.DataFrame(cs[hi] - cs[lo], columns=cols, index=df.index)
@@ -77,6 +83,16 @@ def _last_n_sums(df: pd.DataFrame, key: str, cols: list[str], n: int) -> pd.Data
     vals = df[cols].to_numpy(dtype=float)
     cs = np.vstack([np.zeros((1, len(cols))), np.nancumsum(vals, axis=0)])
     return pd.DataFrame(cs[pos] - cs[lo], columns=cols, index=df.index)
+
+
+def _window_end(df: pd.DataFrame) -> np.ndarray:
+    """Where each row's windows end: its date, or for upcoming games the forecast date
+    (the first upcoming date), so a game two weeks out uses the same form as tonight's."""
+    dates = df["date"].to_numpy()
+    if "upcoming" not in df or not df["upcoming"].any():
+        return dates
+    asof = df.loc[df["upcoming"], "date"].min().to_datetime64()
+    return np.where(df["upcoming"].to_numpy(), np.minimum(dates, asof), dates)
 
 
 def _ratio(a: pd.Series, b: pd.Series) -> pd.Series:
@@ -114,8 +130,12 @@ def _player_rates(w: pd.DataFrame, prefix: str) -> pd.DataFrame:
 
 # ---------------------------------------------------------------------- teams
 
-def _team_table(store: GameStore, seasons: list[int]) -> pd.DataFrame:
-    """Team-game rows with the opponent's power-play numbers attached (for PK)."""
+def _team_table(store: GameStore, seasons: list[int], upcoming: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Team-game rows with the opponent's power-play numbers attached (for PK).
+
+    ``upcoming`` (game_id, date, season, team, opp, home) adds placeholder rows for games
+    not yet played: zero stats and GP 0, so they only receive features.
+    """
     frames = []
     for s in seasons:
         t = store.load("teams", s)
@@ -125,18 +145,28 @@ def _team_table(store: GameStore, seasons: list[int]) -> pd.DataFrame:
     opp = t[["game_id", "team", "PPG", "pp_opps"]].rename(columns={"team": "opp", "PPG": "PPGA", "pp_opps": "pk_opps"})
     t = t.merge(opp, on=["game_id", "opp"], how="left")
     t["GP"] = 1
+    t["upcoming"] = False
+    if upcoming is not None and len(upcoming):
+        up = upcoming[["game_id", "date", "season", "team", "opp", "home"]].copy()
+        up["date"] = pd.to_datetime(up["date"])
+        for c in TEAM_SUMS:
+            up[c] = 0
+        up["game_type"] = 2
+        up["upcoming"] = True
+        t = pd.concat([t, up], ignore_index=True)
     return t.sort_values(["team", "date"], ignore_index=True)
 
 
-def team_features(store: GameStore, seasons: list[int]) -> pd.DataFrame:
+def team_features(store: GameStore, seasons: list[int], upcoming: pd.DataFrame | None = None) -> pd.DataFrame:
     """Season-to-date and last-14-day team rates before each team-game, plus rest days."""
-    t = _team_table(store, seasons)
+    t = _team_table(store, seasons, upcoming)
     season_start = t.groupby("season")["date"].transform("min").to_numpy()
+    end = _window_end(t)
     out = t[["game_id", "team", "date", "season"]].copy()
     for prefix, start in [("s_", season_start),
-                          ("l30_", np.maximum(season_start, t["date"].to_numpy() - 30 * DAY)),
-                          ("l14_", np.maximum(season_start, t["date"].to_numpy() - 14 * DAY))]:
-        w = _window_sums(t, "team", TEAM_SUMS, start)
+                          ("l30_", np.maximum(season_start, end - 30 * DAY)),
+                          ("l14_", np.maximum(season_start, end - 14 * DAY))]:
+        w = _window_sums(t, "team", TEAM_SUMS, start, end)
         out[f"{prefix}GP"] = w["GP"]
         out[f"{prefix}GF_pg"] = _ratio(w["GF"], w["GP"])
         out[f"{prefix}GA_pg"] = _ratio(w["GA"], w["GP"])
@@ -167,7 +197,7 @@ def team_features(store: GameStore, seasons: list[int]) -> pd.DataFrame:
 
 # ---------------------------------------------------------------------- skaters
 
-def _skater_games(store: GameStore, seasons: list[int]) -> pd.DataFrame:
+def _skater_games(store: GameStore, seasons: list[int], upcoming: pd.DataFrame | None = None) -> pd.DataFrame:
     frames = []
     for s in seasons:
         k = store.load("skaters", s)
@@ -178,27 +208,48 @@ def _skater_games(store: GameStore, seasons: list[int]) -> pd.DataFrame:
     k["fp"] = LEAGUE_SCORING.skater_fp(k)
     off = {s: v for s, v in LEAGUE_SCORING.skater.items() if s in OFFENSE_STATS}
     k["off_fp"] = sum(k[s] * v for s, v in off.items())
+    k["upcoming"] = False
+    if upcoming is not None and len(upcoming):
+        up = upcoming[["game_id", "date", "season", "team", "opp", "home", "player_id", "name", "pos"]].copy()
+        up["date"] = pd.to_datetime(up["date"])
+        stat_cols = [c for c in k.columns if c not in up.columns and k[c].dtype.kind in "fiub" and c != "upcoming"]
+        for c in stat_cols:
+            up[c] = 0
+        up["game_type"] = 2
+        up["upcoming"] = True
+        k = pd.concat([k, up], ignore_index=True)
     return k.sort_values(["player_id", "date"], ignore_index=True)
 
 
-def build_skater_games(store: GameStore | None = None, seasons: list[int] | None = None) -> pd.DataFrame:
-    """The per-game modelling table (see the module docstring)."""
+def build_skater_games(store: GameStore | None = None, seasons: list[int] | None = None,
+                       upcoming: pd.DataFrame | None = None) -> pd.DataFrame:
+    """The per-game modelling table (see the module docstring).
+
+    ``upcoming`` adds rows for games not yet played (game_id, date, season, team, opp,
+    home, player_id, name, pos): they get features from every completed game before
+    their date, an ``upcoming`` flag, and blank targets. Each team's upcoming games
+    are taken from these rows.
+    """
     store = store or GameStore()
     seasons = seasons or store.seasons()
-    k = _skater_games(store, seasons)
-    dates = k["date"].to_numpy()
+    k = _skater_games(store, seasons, upcoming)
+    dates = _window_end(k)
     season_start = k.groupby("season")["date"].transform("min").to_numpy()
     # Windows as the app defines them: L30 = the 30 days before the game, within the season.
+    # (g10_ counts rows, so for upcoming games it also counts earlier upcoming rows; the app
+    # model doesn't use it.)
     windows = {
-        "s_": _window_sums(k, "player_id", PLAYER_SUMS, season_start),
-        "l30_": _window_sums(k, "player_id", PLAYER_SUMS, np.maximum(season_start, dates - 30 * DAY)),
-        "l14_": _window_sums(k, "player_id", PLAYER_SUMS, np.maximum(season_start, dates - 14 * DAY)),
+        "s_": _window_sums(k, "player_id", PLAYER_SUMS, season_start, dates),
+        "l30_": _window_sums(k, "player_id", PLAYER_SUMS, np.maximum(season_start, dates - 30 * DAY), dates),
+        "l14_": _window_sums(k, "player_id", PLAYER_SUMS, np.maximum(season_start, dates - 14 * DAY), dates),
         "g10_": _last_n_sums(k, "player_id", PLAYER_SUMS, 10),
-        "c_": _window_sums(k, "player_id", PLAYER_SUMS, np.full(len(k), np.datetime64("1900-01-01"))),
+        "c_": _window_sums(k, "player_id", PLAYER_SUMS, np.full(len(k), np.datetime64("1900-01-01")), dates),
     }
     keep = ["game_id", "date", "season", "team", "opp", "home", "player_id", "name", "pos",
             "fp", "off_fp", "G", "A", "PPP", "SHP", "GWG", "SOG", "HIT", "BLK", "PM", "toi_sec", "pp_sec"]
     out = k[keep].rename(columns={c: f"y_{c}" for c in keep[9:]}).copy()
+    out["upcoming"] = k["upcoming"].to_numpy()
+    out.loc[out["upcoming"], [f"y_{c}" for c in keep[9:]]] = np.nan
     out = pd.concat([out] + [_player_rates(w, p) for p, w in windows.items()], axis=1)
 
     # Previous season, joined by player.
@@ -217,7 +268,10 @@ def build_skater_games(store: GameStore | None = None, seasons: list[int] | None
     out["base_fp"] = num / den.where(den > 0)
 
     # Team and opponent context.
-    tf = team_features(store, seasons)
+    up_teams = None
+    if upcoming is not None and len(upcoming):
+        up_teams = upcoming.drop_duplicates(["game_id", "team"])[["game_id", "date", "season", "team", "opp", "home"]]
+    tf = team_features(store, seasons, up_teams)
     tcols = [c for c in tf.columns if c not in ("date", "season")]
     out = out.merge(tf[tcols].add_prefix("tm_").rename(columns={"tm_game_id": "game_id", "tm_team": "team"}),
                     on=["game_id", "team"], how="left")

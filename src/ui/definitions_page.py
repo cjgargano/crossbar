@@ -135,6 +135,21 @@ def _projections() -> None:
            "Base pts adjusted for that night's opponent (see the **Matchups** tab). This is the number the "
            "start/sit optimizer uses.")
 
+    metric("SNIPE pts (beta)", "Lineup → Start / sit by night",
+           "A second opinion on one game from the **SNIPE** per-game model (Research → SNIPE notebook), shown "
+           "next to Proj pts for comparison. The lineup plan still uses Proj pts. One gradient-boosting model per "
+           "scoring stat (goals, assists, PPP, SHP, GWG, +/-, hits, blocks) predicts the expected count for the "
+           "game from the player's season, last-14-day, last-season and career rates, the opponent, home/away, "
+           "back-to-backs and Proj pts itself. The counts are added up with league scoring and then calibrated on "
+           "over a year of games the model hadn't seen. The model trains on every skater-game since 2022-23. In "
+           "walk-forward tests on fantasy-relevant players it ranked a night's skaters better than Proj pts "
+           "(rank correlation 0.20 vs 0.15) and won about 54% of close start/sit calls. Skaters only.",
+           r"\text{SNIPE pts} = a + b\sum_{\text{stats}} \text{points per stat} \times \widehat{\text{count}}"
+           r" + c\,\text{rating}",
+           note="Refreshed by `python -m scripts.update_snipe` (refits weekly). Forecasts for later nights use "
+                "today's form, like Proj pts. Skaters who haven't played in their team's last 5 games get no "
+                "SNIPE number.")
+
     metric("Proj week pts", "NHL Trends Snapshot",
            "A player's projected points for the whole fantasy week (Monday–Sunday): the sum of his "
            "opponent-adjusted Proj pts for every game his team plays that week. It ignores your lineup, so it "

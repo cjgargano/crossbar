@@ -65,7 +65,7 @@ footer{color:var(--mute);font-size:13px;padding:24px 0 36px;border-top:1px solid
 </head>
 <body>
 <header><div class="wrap">
-<span class="dated">Started Dec 20, 2026 · Last updated Dec 20, 2026 (entry 4) · Data through Dec 18, 2026</span>
+<span class="dated">Started Dec 20, 2026 · Last updated Dec 20, 2026 (entry 6) · Data through Dec 19, 2026</span>
 <h1>SNIPE notebook: predicting <b>fantasy points in a single game</b></h1>
 <p>A working log for the per-game model behind start/sit and add/drop. Single games are about 90% noise, but the current projection can be beaten in every season tested. The best version predicts each scoring stat separately (goals, assists, hits and so on) and adds them up. Among the roughly 300 fantasy-relevant players, the current projection's close start/sit calls are barely better than a coin flip (51.4%). The model gets 54.1%.</p>
 <div class="figs">
@@ -133,6 +133,77 @@ footer{color:var(--mute);font-size:13px;padding:24px 0 36px;border-top:1px solid
 <section id="findings">
 <h2>Findings</h2>
 <p class="sub">Newest entry first.</p>
+
+<span class="entry">Entry 6 · Dec 20, 2026 · the leftover star gap, and SNIPE in the app</span>
+<p class="sub">Script: <code>research/snipe_game_model/model_6_star_gap.py</code> (about 15 minutes, resumable). Same walk-forward games and entry 5 calibration as before, fit only on earlier periods: 64,605 top-300 games, 138,946 in all.</p>
+<div class="scroll"><table>
+<tr><th class="l">Version (top-300 players)</th><th>Error per game</th><th>Nightly ranking</th><th>Close calls won</th><th>Avg points of pick</th></tr>
+<tr><td>Current projection</td><td>2.742</td><td>0.150</td><td>51.6%</td><td>2.28</td></tr>
+<tr><td>Model + rating calibration (entry 5)</td><td>2.651</td><td>0.197</td><td>54.2%</td><td>2.41</td></tr>
+<tr class="hot"><td>+ rating as a feature</td><td>2.649</td><td>0.198</td><td>54.2%</td><td>2.40</td></tr>
+<tr><td>+ looser goals and assists models</td><td>2.650</td><td>0.197</td><td>54.4%</td><td>2.41</td></tr>
+<tr><td>Both</td><td>2.650</td><td>0.197</td><td>54.4%</td><td>2.41</td></tr>
+</table></div>
+<p class="sub">All skaters: error 2.2435 → 2.2423 with the rating feature (looser models 2.2425), ranking 0.2442 → 0.2446, close calls 54.5% → 54.7%. "Looser" means goals and assists models with leaves of 100 games instead of 400, and 31 leaves instead of 15.</p>
+
+<h3>1. The star gap is mostly gone, and what's left isn't worth chasing</h3>
+<div class="scroll"><table>
+<tr><th class="l">Rating group (top-300 players)</th><th>Actual</th><th>Entry 5</th><th>+ rating feature</th><th>+ looser G/A</th></tr>
+<tr><td>Lowest fifth</td><td>1.75</td><td>1.75</td><td>1.76</td><td>1.77</td></tr>
+<tr><td>Middle fifth</td><td>2.25</td><td>2.22</td><td>2.24</td><td>2.24</td></tr>
+<tr><td>Fourth fifth</td><td>2.65</td><td>2.59</td><td>2.61</td><td>2.62</td></tr>
+<tr class="hot"><td>Top fifth</td><td>3.37</td><td>3.28</td><td>3.30</td><td>3.30</td></tr>
+</table></div>
+<p>Both fixes close about a fifth of the remaining gap: the top fifth goes from 0.09 to 0.07 points a game low. The differences between versions are a thousandth or two in error, which is about the run-to-run noise. <b>The rating feature goes into the app model</b>: it costs nothing, and it is the only version that is best on both error and ranking on both scoreboards. The looser goals and assists models win slightly more close calls but rank worse, and bigger trees are the kind of flexibility entry 3 found mostly fits luck. They aren't used.</p>
+
+<h3>2. SNIPE now runs next to the current projection</h3>
+<p>The Lineup page's start/sit tables show a <b>SNIPE pts</b> column next to Proj pts, plus a line naming any lineup changes SNIPE would make that night. The plan itself still uses Proj pts. How it works:</p>
+<ul>
+<li><b>Weekly refit</b> (<code>python -m scripts.update_snipe</code>; <code>src/snipe/forecast.py</code>): held-out copies of the model are refit each Oct 1 and Jan 1 from last season on, and each predicts the games up to the next refit, as in the walk-forward tests. That's over a year of out-of-sample games. The calibration is fit on those predictions, then the full model is refit on every game. The job refits when the saved model is over a week old; otherwise it only forecasts (seconds).</li>
+<li><b>Forecasts for the next 14 days.</b> For each scheduled game, every skater who played in one of his team's last 5 games and is still on that team gets a row. Form windows (season, last 14 days, previous season, career) are frozen at the forecast date, the way Proj pts works, while the opponent, home/away and rest vary by game.</li>
+<li><b>Every forecast is logged</b> (<code>data/snipe/forecast_log/</code>), so after a few weeks the two projections can be scored against each other on real start/sit nights, which is the test before SNIPE replaces Proj pts.</li>
+</ul>
+<p><b>First fit</b> (Dec 20, trained on 205,015 games): calibration a −0.05, b 0.87, c 0.17, fit on 66,157 out-of-sample games since Oct 2025. A first try calibrated on only the last 6 weeks (10,687 games). It gave the rating a weight of 0.08 and left the best players too low, so the longer window replaced it. On the walk-forward history:</p>
+<div class="scroll"><table>
+<tr><th class="l">Players rated 5+ FP/G (445 games)</th><th>Avg per game</th></tr>
+<tr><td>Actual</td><td>4.60</td></tr>
+<tr><td>Current projection</td><td>5.91</td></tr>
+<tr><td>Model, calibrated on 6 weeks</td><td>4.23</td></tr>
+<tr class="hot"><td>Model, calibrated on all earlier periods</td><td>4.50</td></tr>
+</table></div>
+<p>That's the biggest disagreement between the two projections, and it shows on day one: McDavid against Anaheim is 7.12 by Proj pts and 5.18 by SNIPE. Players rated that high have averaged well below their rating in the next game, and Proj pts, which chases hot stretches, misses it. SNIPE's lower number is the expected pull back to normal, not a bug. It won't change many start/sit calls, because those stars start either way. It matters more for the weekly outlook and trades.</p>
+
+<span class="entry">Entry 5 · Dec 20, 2026 · fixing the model being too low on good players</span>
+<p class="sub">Script: <code>research/snipe_game_model/model_5_calibration.py</code> (about a minute). Corrections are applied to entry 4's saved walk-forward predictions. Each period is corrected using only earlier periods' out-of-sample predictions, so the first period (fall 2023) is left out: 64,605 top-300 games, 138,946 in all.</p>
+<div class="scroll"><table>
+<tr><th class="l">Correction (top-300 players)</th><th>Error per game</th><th>Nightly ranking</th><th>Close calls won</th><th>Avg prediction</th></tr>
+<tr><td>Current projection</td><td>2.742</td><td>0.150</td><td>51.6%</td><td>2.57</td></tr>
+<tr><td>Model, no correction</td><td>2.654</td><td>0.195</td><td>54.3%</td><td>2.30</td></tr>
+<tr><td>One shift for everyone</td><td>2.654</td><td>0.195</td><td>54.3%</td><td>2.32</td></tr>
+<tr><td>Shift and stretch by prediction level</td><td>2.654</td><td>0.195</td><td>54.3%</td><td>2.32</td></tr>
+<tr><td>Any rising curve by prediction level</td><td>2.656</td><td>0.195</td><td>54.3%</td><td>2.32</td></tr>
+<tr class="hot"><td>Shift and stretch + player's pre-game rating</td><td>2.651</td><td>0.197</td><td>54.2%</td><td>2.36</td></tr>
+</table></div>
+<p class="sub">Actual average for top-300 players: 2.40. Across all skaters the rating version also has the lowest error (2.244 vs 2.245) and best ranking (0.244 vs 0.244), with close calls 54.5% vs 54.7%.</p>
+
+<h3>1. By prediction level, the model is already well calibrated</h3>
+<p>The best stretch is 1.008, so none is needed. Once the average is shifted, predicted and actual match in every decile of predictions, from 0.93 vs 0.96 at the bottom to 3.32 vs 3.39 at the top.</p>
+
+<h3>2. The gap is about who the player is</h3>
+<p>Among top-300 players, grouped by pre-game rating:</p>
+<div class="scroll"><table>
+<tr><th class="l">Rating group (top-300 players)</th><th>Actual</th><th>Current projection</th><th>Model</th><th>Model + rating correction</th></tr>
+<tr><td>Lowest fifth</td><td>1.75</td><td>1.81</td><td>1.72</td><td>1.75</td></tr>
+<tr><td>Second fifth</td><td>1.98</td><td>2.06</td><td>1.92</td><td>1.96</td></tr>
+<tr><td>Middle fifth</td><td>2.25</td><td>2.37</td><td>2.18</td><td>2.22</td></tr>
+<tr><td>Fourth fifth</td><td>2.65</td><td>2.80</td><td>2.54</td><td>2.59</td></tr>
+<tr class="hot"><td>Top fifth</td><td>3.37</td><td>3.79</td><td>3.17</td><td>3.28</td></tr>
+</table></div>
+<p>The current projection over-rates the best players by 0.42 points a game, because it chases their good stretches. The model goes the other way and under-rates them by 0.20, treating stars too much like everyone else. Adding the player's pre-game rating to the correction (current weights: 0.78 × prediction + 0.23 × rating) cuts the top-fifth gap in half, to 0.09, and brings every other group within 0.06. It's the only correction that can re-order players, and it nudged ranking up a little (0.195 → 0.197).</p>
+
+<h3>3. What's left</h3>
+<p>Stars are still 0.09 low. The likely cause is the smooth settings (large minimum leaf sizes): a group of 400 similar games rarely has many true stars in it, so the trees pull the extremes in. Worth a later check: let the models see the rating directly, or loosen the leaf size only for the goals and assists models.</p>
+
 
 <span class="entry">Entry 4 · Dec 20, 2026 · focusing on fantasy-relevant players</span>
 <p class="sub">Script: <code>research/snipe_game_model/model_4_fantasy_relevant.py</code> (about 25 minutes, resumable). The app model (lean features, smooth settings, no game-day info), walk-forward with refits Oct 1 and Jan 1.</p>
@@ -338,7 +409,7 @@ footer{color:var(--mute);font-size:13px;padding:24px 0 36px;border-top:1px solid
 <h2>Working thoughts</h2>
 <ul>
 <li><b>Train on everyone, judge on the players who matter</b> (entry 4): depth players help the model learn, and the top-300 scoreboard is where its value shows.</li>
-<li><b>The app version</b> (<code>src/snipe/game_model.py</code>): one per-stat model for all skaters, with lean features and smooth settings, shifted by the previous period's average miss, and refit weekly. <b>No game-day information</b>: the opposing starter and teammate features are left out, so the model never depends on confirmed starters or lineups. They're still in <code>src/snipe/features.py</code> for research.</li>
+<li><b>The app version</b> (<code>src/snipe/game_model.py</code>): one per-stat model for all skaters, with lean features and smooth settings, calibrated with the player's pre-game rating (entry 5), with that rating also a feature (entry 6), and refit weekly. The calibration has to be fit on out-of-sample predictions, so each refit first replays the walk-forward refits since last season and calibrates on their predictions (entry 6). <b>No game-day information</b>: the opposing starter and teammate features are left out, so the model never depends on confirmed starters or lineups. They're still in <code>src/snipe/features.py</code> for research.</li>
 <li><b>Information needed on game day:</b> the goalie and teammate features use tonight's confirmed starter and lineup. They help only a little, so the model needs a fallback for nights they aren't known yet: the team's likely starter, and the recent lineup. Or drop them, if a version without them is just as good.</li>
 <li><b>A likely model shape:</b> (1) a <i>talent</i> estimate from all past seasons, weighted toward recent ones, pulled toward the league norm for his role, and adjusted for age; times (2) <i>deployment</i>, his expected ice time and PP share from the last couple of weeks; adjusted by (3) <i>context</i>: opponent, team, home/away and rest. That's easy to explain on the Definitions page, and it should capture most of what gradient boosting found.</li>
 <li><b>Predict the parts, then add them up?</b> Hits and blocks are steady and goals are noisy. Separate models for goals, assists, PPP, hits, blocks and +/- would each get the regression it needs.</li>
@@ -350,10 +421,10 @@ footer{color:var(--mute);font-size:13px;padding:24px 0 36px;border-top:1px solid
 
 <section id="next">
 <h2>Next steps</h2>
-<p class="sub">Done in entry 2: teammates, opposing goalie, returns from absence, the structured model, forward/defense split, per-stat models, start/sit replay. Done in entry 3: slimming, tuning, calibration. Done in entry 4: fantasy-relevant training and scoreboard.</p>
+<p class="sub">Done in entry 2: teammates, opposing goalie, returns from absence, the structured model, forward/defense split, per-stat models, start/sit replay. Done in entry 3: slimming, tuning, calibration. Done in entry 4: fantasy-relevant training and scoreboard. Done in entry 5: calibration for good players. Done in entry 6: the leftover star gap, and running SNIPE in the app.</p>
 <ol>
-<li><b>Fix the model being too low on good players:</b> a calibration that depends on the prediction's level, fit out-of-sample on the period before each refit, and checked on the top-300 scoreboard.</li>
-<li><b>Run it alongside the app:</b> show its projection next to the current one in start/sit and the weekly outlook for a few weeks before switching. Refit weekly.</li>
+<li><b>Score the side-by-side run:</b> after a few weeks of logged forecasts, compare SNIPE pts and Proj pts on the start/sit calls that actually came up, then decide whether SNIPE drives the plan.</li>
+<li><b>Weekly outlook and add/drop:</b> sum SNIPE's game forecasts over 7 or 14 days next to Proj week pts.</li>
 <li><b>Upside:</b> the chance of a 5+ point game, for nights when a manager needs a big game.</li>
 <li><b>Goalie per-game model.</b></li>
 <li><b>Offseason:</b> the season-long draft model, where age, draft position and experience come back in.</li>
@@ -372,6 +443,8 @@ footer{color:var(--mute);font-size:13px;padding:24px 0 36px;border-top:1px solid
 <tr><td>Dec 20, 2026</td><td class="l"><b>Testing is walk-forward across all seasons</b> (2023-24 to now; 2022-23 is training only): the model is refit through each season on every earlier game, as it would be refit in-season. A random sample of games was considered and rejected: teammates in the same game share that night's result and the model would train on later games, which overstated the gain by about half (ranking 0.28 vs 0.23).</td></tr>
 <tr><td>Dec 20, 2026</td><td class="l"><b>Early-season games stay in</b> training and testing: they are real start/sit decisions, the model gains most there, and it needs them to learn how much to lean on last season. Every result is also reported by stage (games 1–10, 11–20, 21–40, 41+).</td></tr>
 <tr><td>Dec 20, 2026</td><td class="l"><b>Age, draft and experience dropped</b> from the per-game model (they added ~0.002); kept for the season-long draft model.</td></tr>
+<tr><td>Dec 20, 2026</td><td class="l"><b>Entry 6: the pre-game rating becomes a model feature</b> (looser goals and assists models rejected). <b>SNIPE pts shown next to Proj pts</b> on the Lineup page, refit weekly, with every forecast logged for scoring; the plan keeps using Proj pts for now.</td></tr>
+<tr><td>Dec 20, 2026</td><td class="l"><b>Entry 5: calibrate with the player's pre-game rating</b> (actual ≈ a + b × prediction + c × rating), replacing the single shift. It halves the model's under-rating of the best players.</td></tr>
 <tr><td>Dec 20, 2026</td><td class="l"><b>Entry 4: keep training on all skaters</b> (training only on the top 300 or top 384 was slightly worse, and weighting changed nothing). <b>The top-300 fantasy-relevant players, chosen before each game, become the main scoreboard.</b></td></tr>
 <tr><td>Dec 20, 2026</td><td class="l"><b>Game-day features dropped from the app version</b> (opposing starter, teammates): they add about 0.001 in ranking and would make the model depend on confirmed starters and lineups. App features: season to date, last 14 days, previous season, all stored games, opponent, home/away, back-to-back, game number, position and the current projection.</td></tr>
 <tr><td>Dec 20, 2026</td><td class="l">Entry 3: the per-stat model goes forward with the lean feature set (128), smooth settings and a previous-period bias shift. The flexible settings were rejected.</td></tr>
