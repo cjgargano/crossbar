@@ -64,15 +64,16 @@ RESEARCH: list[Research] = [
         description="Working log for the per-game skater model behind start/sit and add/drop: scope, hypothesis, "
                     "data, how models are judged, dated findings and next steps. Per-stat models summed beat everything "
                     "tested (entry 2: close start/sit calls won 54.3% vs 52.3%; forward/defense splits added nothing). "
-                    "Entry 3: a lean 128-feature version with smoother settings is just as good, and game-day "
-                    "lineup information adds almost nothing.",
+                    "Entry 3: lean features and smoother settings; game-day lineup info adds almost nothing. "
+                    "Entry 4: training only on the top 300 fantasy players doesn't help, but among them the model "
+                    "wins 54.1% of close calls vs 51.4% for the current projection.",
         category="Data & methods",
         published=date(2026, 12, 20),
         tags=("SNIPE", "Modeling", "Skaters", "Methodology", "Living document", "Multi-season"),
         keywords=("prediction", "projection", "baseline", "70/20/10", "gradient boosting", "ridge", "noise",
                   "regression to the mean", "shooting %", "ice time", "power play", "age", "aging curve",
                   "draft pick", "experience", "rookies", "EDA", "features", "backtest", "start/sit", "add/drop",
-                  "per-stat", "components", "forwards", "defensemen", "walk-forward", "linemates", "goalie", "injury"),
+                  "per-stat", "components", "top 300", "fantasy-relevant", "calibration", "forwards", "defensemen", "walk-forward", "linemates", "goalie", "injury"),
     ),
     Research(
         title="Goalie scoring review",

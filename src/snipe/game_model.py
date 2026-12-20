@@ -57,8 +57,12 @@ class GameModel:
     shift: float = 0.0
 
     @classmethod
-    def fit(cls, train: pd.DataFrame, weights: dict[str, float] | None = None) -> "GameModel":
-        """Fit one model per scoring stat on completed games (rows of the training table)."""
+    def fit(cls, train: pd.DataFrame, weights: dict[str, float] | None = None,
+            sample_weight: pd.Series | np.ndarray | None = None) -> "GameModel":
+        """Fit one model per scoring stat on completed games (rows of the training table).
+
+        ``sample_weight`` optionally counts some games more than others (e.g. fantasy-relevant players).
+        """
         weights = weights or LEAGUE_SCORING.skater
         X = app_features(train)
         model = cls(features=X)
@@ -68,7 +72,7 @@ class GameModel:
                 kw["max_iter"] //= 2
             loss = "poisson" if stat in COUNT_STATS else "squared_error"
             model.models[stat] = HistGradientBoostingRegressor(loss=loss, random_state=0, **kw).fit(
-                train[X], train[f"y_{stat}"])
+                train[X], train[f"y_{stat}"], sample_weight=sample_weight)
         return model
 
     def predict_stats(self, rows: pd.DataFrame) -> pd.DataFrame:

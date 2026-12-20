@@ -65,13 +65,13 @@ footer{color:var(--mute);font-size:13px;padding:24px 0 36px;border-top:1px solid
 </head>
 <body>
 <header><div class="wrap">
-<span class="dated">Started Dec 20, 2026 · Last updated Dec 20, 2026 (entry 3) · Data through Dec 18, 2026</span>
+<span class="dated">Started Dec 20, 2026 · Last updated Dec 20, 2026 (entry 4) · Data through Dec 18, 2026</span>
 <h1>SNIPE notebook: predicting <b>fantasy points in a single game</b></h1>
-<p>A working log for the per-game model behind start/sit and add/drop. Single games are about 90% noise, but the current projection can be beaten in every season tested. The best version so far predicts each scoring stat separately (goals, assists, hits and so on) and adds them up. On close start/sit calls, it picks the better player 54.3% of the time, against 52.3% for the current projection.</p>
+<p>A working log for the per-game model behind start/sit and add/drop. Single games are about 90% noise, but the current projection can be beaten in every season tested. The best version predicts each scoring stat separately (goals, assists, hits and so on) and adds them up. Among the roughly 300 fantasy-relevant players, the current projection's close start/sit calls are barely better than a coin flip (51.4%). The model gets 54.1%.</p>
 <div class="figs">
 <div class="fig"><strong>~10%</strong><span>of game-to-game variation in fantasy points that any model can hope to explain</span></div>
-<div class="fig hot"><strong>0.21 → 0.24</strong><span>how well each night's predictions rank players: current projection vs. per-stat model, all seasons (walk-forward)</span></div>
-<div class="fig hot"><strong>+0.11</strong><span>fantasy points per close start/sit call, per-stat model's pick vs. the current projection's pick</span></div>
+<div class="fig hot"><strong>0.145 → 0.194</strong><span>nightly ranking of the top-300 fantasy players: current projection vs. per-stat model (walk-forward, all seasons)</span></div>
+<div class="fig hot"><strong>+0.16</strong><span>fantasy points per close start/sit call among top-300 players, model's pick vs. the current projection's pick</span></div>
 </div>
 </div></header>
 
@@ -125,6 +125,7 @@ footer{color:var(--mute);font-size:13px;padding:24px 0 36px;border-top:1px solid
 <li><b>Within-night ranking:</b> on each date, the rank correlation between predicted and actual points across all players who played. Start/sit is a ranking decision, so this is the number closest to "does it pick the right guys."</li>
 <li><b>Split by games into the season.</b> Early-season games behave very differently from late-season games, so every comparison is also broken out by how many games his team has played.</li>
 <li><b>Start/sit replay</b> (from entry 2): pairs of players at the same position on the same night that the current projection rates within 0.5 points of each other, the close calls where a projection actually decides. For each model: how often its pick outscored the other player, and the average points of its pick.</li>
+<li><b>Main scoreboard: fantasy-relevant players</b> (from entry 4): games of players in the league-wide top 300 <i>at the time</i>, ranked each night by season-to-date FP per game blended with last season's (5+ games this season or 20+ last season). All-skater results are still reported alongside.</li>
 <li><b>The baseline to beat</b> is the app's current projection: 70% season, 20% last 30 days, 10% last 14 days FP per game, adjusted for the opponent.</li>
 </ul>
 </section>
@@ -132,6 +133,35 @@ footer{color:var(--mute);font-size:13px;padding:24px 0 36px;border-top:1px solid
 <section id="findings">
 <h2>Findings</h2>
 <p class="sub">Newest entry first.</p>
+
+<span class="entry">Entry 4 · Dec 20, 2026 · focusing on fantasy-relevant players</span>
+<p class="sub">Script: <code>research/snipe_game_model/model_4_fantasy_relevant.py</code> (about 25 minutes, resumable). The app model (lean features, smooth settings, no game-day info), walk-forward with refits Oct 1 and Jan 1.</p>
+<p><b>The question:</b> only about 300 players matter in a 10-team league. Would a model trained only on them predict them better?</p>
+<p><b>Who counts as fantasy-relevant</b> is decided before each game. Each night, every rated skater league-wide is ranked by his rating: season-to-date FP per game, blended with last season's (counted as 10 games) when he played 20+ games last season. He needs 5+ games this season or 20+ last season to be rated. Choosing players by their end-of-season results would use hindsight: that group leans toward players who had lucky seasons, and a model trained on it learns to expect too much. Top-300 players account for 46% of all games (good players miss fewer), and the top 384 for 58%.</p>
+<div class="scroll"><table>
+<tr><th class="l">Top-300 players (74,332 games)</th><th>Error per game</th><th>Nightly ranking</th><th>Close calls won</th><th>Avg points of pick</th><th>Avg prediction</th></tr>
+<tr><td>Current projection</td><td>2.754</td><td>0.145</td><td>51.4%</td><td>2.25</td><td>2.57</td></tr>
+<tr class="hot"><td>Trained on all skaters (app version)</td><td>2.655</td><td>0.194</td><td>54.1%</td><td>2.41</td><td>2.31</td></tr>
+<tr><td>Trained only on top-300 players</td><td>2.660</td><td>0.190</td><td>54.0%</td><td>2.41</td><td>2.32</td></tr>
+<tr><td>Trained only on top-384 players</td><td>2.657</td><td>0.191</td><td>54.0%</td><td>2.40</td><td>2.32</td></tr>
+<tr><td>All skaters, top-300 games counted 3×</td><td>2.656</td><td>0.193</td><td>54.2%</td><td>2.41</td><td>2.31</td></tr>
+</table></div>
+<p class="sub">Actual average for top-300 players: 2.40 points per game. Close calls: 19,957 pairs the current projection rated within 0.5 points.</p>
+
+<h3>1. Training only on top players doesn't help</h3>
+<p>Training only on top-300 players was slightly worse (ranking 0.190 vs 0.194), and the top 384 was in between. Counting top players' games 3× made no real difference. Training only on top players was better in just one of four seasons (2025-26). Depth players are worth keeping in the training data: they teach the model how much hot streaks fade and what happens when a player's ice time changes, and those lessons carry over to stars. <b>Decision: keep training on all skaters.</b></p>
+
+<h3>2. But the fantasy-relevant scoreboard shows where the model earns its keep</h3>
+<p>Among top-300 players, the current projection is close to a coin flip on close start/sit calls (51.4%), and its nightly ranking drops to 0.145. The model holds up much better: 54.1% of close calls, ranking 0.194, and its pick scores <b>0.16 more points per close call</b>, more than across all skaters (+0.07 in this run). Good players' games swing more, and their projections sit closer together. The current projection chases their hot streaks, and that hurts most here.</p>
+<div class="scroll"><table>
+<tr><th class="l">Top-300 nightly ranking by season</th><th>2023-24</th><th>2024-25</th><th>2025-26</th><th>2026-27</th></tr>
+<tr><td>Current projection</td><td>0.145</td><td>0.151</td><td>0.138</td><td>0.144</td></tr>
+<tr class="hot"><td>Model (trained on all skaters)</td><td>0.193</td><td>0.190</td><td>0.187</td><td>0.218</td></tr>
+</table></div>
+
+<h3>3. New issue: the model is too low on good players</h3>
+<p>For top-300 players, the model predicts 2.31 points a game against 2.40 actual, 0.09 low. The current projection is 0.17 <i>high</i> (2.57): it trusts their recent numbers too much, the model pulls them toward average a bit too hard. For start/sit between two good players this barely matters, because both are pulled down. But it matters when comparing a good player with a lesser one, and for add/drop totals. A calibration that depends on the prediction's level should fix it, and that's the next step. (In this run, the bias shift used the six weeks before each refit, which are part of the training data. That's a rough stand-in for the app's out-of-sample shift, applied the same way to every version.)</p>
+
 
 <span class="entry">Entry 3 · Dec 20, 2026 · slimming and tuning the per-stat model</span>
 <p class="sub">Script: <code>research/snipe_game_model/model_3_slim_tune.py</code> (about 30 minutes; saves each refit, so an interrupted run resumes). Walk-forward with two refits per season (Oct 1, Jan 1), on the same 158,741 games.</p>
@@ -307,6 +337,7 @@ footer{color:var(--mute);font-size:13px;padding:24px 0 36px;border-top:1px solid
 <section id="thoughts">
 <h2>Working thoughts</h2>
 <ul>
+<li><b>Train on everyone, judge on the players who matter</b> (entry 4): depth players help the model learn, and the top-300 scoreboard is where its value shows.</li>
 <li><b>The app version</b> (<code>src/snipe/game_model.py</code>): one per-stat model for all skaters, with lean features and smooth settings, shifted by the previous period's average miss, and refit weekly. <b>No game-day information</b>: the opposing starter and teammate features are left out, so the model never depends on confirmed starters or lineups. They're still in <code>src/snipe/features.py</code> for research.</li>
 <li><b>Information needed on game day:</b> the goalie and teammate features use tonight's confirmed starter and lineup. They help only a little, so the model needs a fallback for nights they aren't known yet: the team's likely starter, and the recent lineup. Or drop them, if a version without them is just as good.</li>
 <li><b>A likely model shape:</b> (1) a <i>talent</i> estimate from all past seasons, weighted toward recent ones, pulled toward the league norm for his role, and adjusted for age; times (2) <i>deployment</i>, his expected ice time and PP share from the last couple of weeks; adjusted by (3) <i>context</i>: opponent, team, home/away and rest. That's easy to explain on the Definitions page, and it should capture most of what gradient boosting found.</li>
@@ -319,8 +350,9 @@ footer{color:var(--mute);font-size:13px;padding:24px 0 36px;border-top:1px solid
 
 <section id="next">
 <h2>Next steps</h2>
-<p class="sub">Done in entry 2: teammates, opposing goalie, returns from absence, the structured model, forward/defense split, per-stat models, start/sit replay. Done in entry 3: slimming, tuning, calibration.</p>
+<p class="sub">Done in entry 2: teammates, opposing goalie, returns from absence, the structured model, forward/defense split, per-stat models, start/sit replay. Done in entry 3: slimming, tuning, calibration. Done in entry 4: fantasy-relevant training and scoreboard.</p>
 <ol>
+<li><b>Fix the model being too low on good players:</b> a calibration that depends on the prediction's level, fit out-of-sample on the period before each refit, and checked on the top-300 scoreboard.</li>
 <li><b>Run it alongside the app:</b> show its projection next to the current one in start/sit and the weekly outlook for a few weeks before switching. Refit weekly.</li>
 <li><b>Upside:</b> the chance of a 5+ point game, for nights when a manager needs a big game.</li>
 <li><b>Goalie per-game model.</b></li>
@@ -340,6 +372,7 @@ footer{color:var(--mute);font-size:13px;padding:24px 0 36px;border-top:1px solid
 <tr><td>Dec 20, 2026</td><td class="l"><b>Testing is walk-forward across all seasons</b> (2023-24 to now; 2022-23 is training only): the model is refit through each season on every earlier game, as it would be refit in-season. A random sample of games was considered and rejected: teammates in the same game share that night's result and the model would train on later games, which overstated the gain by about half (ranking 0.28 vs 0.23).</td></tr>
 <tr><td>Dec 20, 2026</td><td class="l"><b>Early-season games stay in</b> training and testing: they are real start/sit decisions, the model gains most there, and it needs them to learn how much to lean on last season. Every result is also reported by stage (games 1–10, 11–20, 21–40, 41+).</td></tr>
 <tr><td>Dec 20, 2026</td><td class="l"><b>Age, draft and experience dropped</b> from the per-game model (they added ~0.002); kept for the season-long draft model.</td></tr>
+<tr><td>Dec 20, 2026</td><td class="l"><b>Entry 4: keep training on all skaters</b> (training only on the top 300 or top 384 was slightly worse, and weighting changed nothing). <b>The top-300 fantasy-relevant players, chosen before each game, become the main scoreboard.</b></td></tr>
 <tr><td>Dec 20, 2026</td><td class="l"><b>Game-day features dropped from the app version</b> (opposing starter, teammates): they add about 0.001 in ranking and would make the model depend on confirmed starters and lineups. App features: season to date, last 14 days, previous season, all stored games, opponent, home/away, back-to-back, game number, position and the current projection.</td></tr>
 <tr><td>Dec 20, 2026</td><td class="l">Entry 3: the per-stat model goes forward with the lean feature set (128), smooth settings and a previous-period bias shift. The flexible settings were rejected.</td></tr>
 <tr><td>Dec 20, 2026</td><td class="l">Iteration 2 tests forward/defense split models and per-stat models (your ideas) alongside the new teammate, goalie and absence features, all on the same walk-forward games.</td></tr>

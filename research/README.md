@@ -57,6 +57,7 @@ entry; the per-game table comes from `src/snipe/features.py` and player profiles
 .venv\Scripts\python -c "from src.snipe.pairs import build_all; build_all()"  # teammate shared ice time
 .venv\Scripts\python research\snipe_game_model\model_2_iteration.py      # entry 2 models (~45 min)
 .venv\Scripts\python research\snipe_game_model\model_3_slim_tune.py      # entry 3 slim + tune (~30 min, resumable)
+.venv\Scripts\python research\snipe_game_model\model_4_fantasy_relevant.py # entry 4 top-300 players (~25 min, resumable)
 ```
 
 When adding to it, add a new "Entry N · date" block under Findings, update the
