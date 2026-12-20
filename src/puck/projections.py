@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from src.puck.matchups import SKATER_MATCHUP_WEIGHT, goalie_points_per_extra_goal
+from src.puck.matchups import goalie_points_per_extra_goal
 from src.puck.scoring import LEAGUE_SCORING, LeagueScoring
 
 
@@ -31,11 +31,11 @@ def skater_week_projection(form: pd.DataFrame, outlook: pd.DataFrame) -> pd.Data
     out["games"] = out["team"].map(sched["games"]).fillna(0).astype(int)
     out["off_night_games"] = out["team"].map(sched["off_night_games"]).fillna(0).astype(int)
 
-    # Matchup-adjusted game counts: each game counts 1 + weight * offense_share * (ga_index - 1).
+    # Matchup-adjusted game counts: each game counts 1 + offense_share * opponent's skater_effect.
     games = out["games"].astype(float)
     off_games = out["off_night_games"].astype(float)
     if "opp_ga_sum" in sched and "offense_share" in out:
-        k = SKATER_MATCHUP_WEIGHT * out["offense_share"]
+        k = out["offense_share"]
         games = games + k * out["team"].map(sched["opp_ga_sum"]).fillna(0.0)
         off_games = off_games + k * out["team"].map(sched["opp_ga_sum_off"]).fillna(0.0)
 

@@ -46,7 +46,7 @@ def _schedule_tab(snap) -> None:
 
     st.markdown("**Team schedules** · opponent indexes compare this week's opponents with the league average "
                 "(1.00). Goals allowed > 1 = soft defenses, good for skaters. Goals scored > 1 = dangerous "
-                "offenses, bad for goalies. Goal indexes weight the season two-thirds and the last 14 days one-third.")
+                "offenses, bad for goalies. Goal indexes weight the season 70%, the last 30 days 20% and the last 14 days 10%.")
     names = {"team": "Team", "games": "Games", "off_night_games": "Off-night games", "back_to_backs": "Back-to-backs",
              "opponents": "Opponents", "opp_ga_index": "Opp goals-allowed index",
              "opp_gf_index": "Opp goals-scored index", "opp_sa_index": "Opp shots-allowed index"}

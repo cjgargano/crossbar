@@ -83,8 +83,8 @@ def _daily_start_sit(roster: list[RosterPlayer], nightly: pd.DataFrame, snap: We
         if no_game:
             st.caption("No game: " + ", ".join(no_game))
     st.caption("Base pts = expected points against an average opponent. Proj pts adjusts for tonight's opponent: "
-               "skaters by how many goals the opponent allows, goalies by how many it scores (two-thirds season, "
-               "one-third last 14 days). Matchup: 🟢 easy · 🟡 average · 🔴 tough.")
+               "skaters by how many goals the opponent allows, goalies by how many it scores (70% season, "
+               "20% last 30 days, 10% last 14 days). Matchup: 🟢 easy · 🟡 average · 🔴 tough.")
 
 
 def _plan_group(title: str, players: list[RosterPlayer], nightly: pd.DataFrame,

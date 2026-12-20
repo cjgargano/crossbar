@@ -12,10 +12,12 @@ import streamlit as st
 from src.puck.actuals import CLOSE_MIN_POINTS, CLOSE_SHARE
 from src.puck.linemates import DEFENSE_PAIRS, FORWARD_LINES, LINEMATE_GAMES, MIN_PP_SHARE, PP_UNIT_SIZE
 from src.puck.matchups import (
+    GOALIE_EFFECT_WEIGHT,
+    GOALIE_INDEX_CAP,
+    INDEX_WEIGHTS,
     RATING_BAND,
-    RECENT_DAYS,
-    RECENT_WEIGHT,
-    SKATER_MATCHUP_WEIGHT,
+    SKATER_EFFECT_GP,
+    SKATER_EFFECT_MAX,
     WIN_PROB_PER_GOAL,
     goalie_points_per_extra_goal,
 )
@@ -176,21 +178,29 @@ def _projections() -> None:
            r"\text{Exp. starts} = \text{start share}_{14d} \times \text{team games this week}")
 
 
+def _sk(gp: int) -> float:
+    """Skater-effect strength after ``gp`` opponent games."""
+    return SKATER_EFFECT_MAX * gp / (gp + SKATER_EFFECT_GP)
+
+
 def _matchups() -> None:
-    rw = RECENT_WEIGHT
+    w = INDEX_WEIGHTS
     metric("Team goals for / against per game", "Matchup adjustments, Team schedules",
            "Calculated from the final scores of every completed regular-season game this season, and separately "
-           f"for the last {RECENT_DAYS} days.")
+           "for the last 30 and last 14 days.")
 
     metric("Goals-scored index and goals-allowed index", "NHL Trends Snapshot → Schedule, matchup ratings",
            f"Each team's goals per game divided by the league average, so 1.00 is average. The season counts "
-           f"{_pct(1 - rw)} and the last {RECENT_DAYS} days {_pct(rw)}, so hot or cold streaks matter without a "
-           "few games dominating. **Goals-allowed > 1** = leaky defense (good for skaters facing them). "
+           f"{_pct(w['season'])}, the last 30 days {_pct(w['L30'])} and the last 14 days {_pct(w['L14'])}, the same "
+           "blend as the player projections. **Goals-allowed > 1** = leaky defense (good for skaters facing them). "
            "**Goals-scored > 1** = dangerous offense (bad for goalies facing them).",
-           rf"\text{{index}} = {1 - rw:.2f}\,\frac{{\text{{goals/game}}_{{season}}}}{{\text{{league avg}}}}"
-           rf" + {rw:.2f}\,\frac{{\text{{goals/game}}_{{{RECENT_DAYS}d}}}}{{\text{{league avg}}}}",
-           note="Goals scored per game gives the goals-scored index; goals allowed per game gives the "
-                "goals-allowed index.")
+           rf"\text{{index}} = {w['season']:.1f}\,\frac{{\text{{goals/game}}_{{season}}}}{{\text{{league avg}}}}"
+           rf" + {w['L30']:.1f}\,\frac{{\text{{goals/game}}_{{30d}}}}{{\text{{league avg}}}}"
+           rf" + {w['L14']:.1f}\,\frac{{\text{{goals/game}}_{{14d}}}}{{\text{{league avg}}}}",
+           note="Backtested over five seasons (10,320 team-games), predicting each game's goals from indexes "
+                "built only on earlier games: this blend beat the previous two-thirds season / one-third last "
+                "14 days in every season. Leaning on the season alone did about as well; the recent windows "
+                "keep some response to trades and injuries.")
 
     metric("Shots-allowed index", "NHL Trends Snapshot → Schedule",
            "Season shots allowed per game divided by the league average (season only). Shown for context; it "
@@ -202,11 +212,17 @@ def _matchups() -> None:
     offense = ", ".join(s for s in OFFENSE_STATS if s in LEAGUE_SCORING.skater)
     metric("Skater matchup adjustment", "Proj pts, Proj week pts, Off-night pts",
            f"Only the **scoring** part of a skater's points ({offense}) moves with how many goals the opponent "
-           f"allows; hits and blocks don't. The effect is damped to {_pct(SKATER_MATCHUP_WEIGHT)} because team "
-           "defense only partly predicts one player's night. *Offense share* is the fraction of his season FP/G "
-           "that comes from those scoring stats.",
-           rf"\text{{Proj pts}} = \text{{Proj FP/G}} \times \left(1 + {SKATER_MATCHUP_WEIGHT}"
-           r" \times \text{offense share} \times (\text{opp goals-allowed index} - 1)\right)")
+           "allows; hits and blocks don't. The opponent's **skater effect** is the expected change in goals scored "
+           "against them. It grows with the games the opponent has played, because a team's goals allowed only "
+           f"becomes a reliable guide as its season fills in: about {_pct(_sk(10))} of the index gap after 10 games, "
+           f"{_pct(_sk(35))} after 35 and {_pct(_sk(82))} by season's end. *Offense share* is the fraction of his "
+           "season FP/G that comes from those scoring stats.",
+           rf"\text{{skater effect}} = {SKATER_EFFECT_MAX}\,\frac{{\text{{opp GP}}}}{{\text{{opp GP}} + "
+           rf"{SKATER_EFFECT_GP}}}\,(\text{{opp goals-allowed index}} - 1)"
+           r"\qquad \text{Proj pts} = \text{Proj FP/G} \times (1 + \text{offense share} \times "
+           r"\text{skater effect})",
+           note="Fit on five seasons of games (fit on four, tested on the fifth). Scaling by games played beat a "
+                "fixed strength in four of five seasons; capping extreme indexes didn't help skaters.")
 
     per_goal = goalie_points_per_extra_goal()
     ga, wpts = LEAGUE_SCORING.goalie.get("GA", 0), LEAGUE_SCORING.goalie.get("W", 0)
@@ -214,9 +230,19 @@ def _matchups() -> None:
            f"A goalie's expected goals against scale with the opponent's goals-scored index. Each extra expected "
            f"goal costs {ga:+g} points directly and about {_pct(WIN_PROB_PER_GOAL)} of a win ({wpts:g} points), "
            f"so **{per_goal:+.2f} points per extra goal**. Expected goals against start from his season goals "
-           "against per game played.",
-           r"\text{Proj pts} = \text{start share} \times \left(\text{Proj FP/G} + "
-           rf"\text{{GA/GP}} \times (\text{{opp goals-scored index}} - 1) \times ({per_goal:.2f})\right)")
+           f"against per game played. Only {_pct(GOALIE_EFFECT_WEIGHT)} of the opponent's index gap carries into "
+           f"a game, and the gap is capped at ±{GOALIE_INDEX_CAP:.2f}: offense matters, up to a point. Against "
+           f"an offense with a {1 + GOALIE_INDEX_CAP + 0.02:.2f} index, a goalie allowing 3 a game is expected to "
+           f"allow {3 * GOALIE_EFFECT_WEIGHT * GOALIE_INDEX_CAP:.2f} more, costing about "
+           f"{abs(3 * GOALIE_EFFECT_WEIGHT * GOALIE_INDEX_CAP * per_goal):.1f} points.",
+           rf"\text{{goalie effect}} = {GOALIE_EFFECT_WEIGHT}\times\text{{clip}}(\text{{opp goals-scored index}} "
+           rf"- 1,\ \pm{GOALIE_INDEX_CAP})"
+           r"\qquad \text{Proj pts} = \text{start share} \times \left(\text{Proj FP/G} + "
+           rf"\text{{GA/GP}} \times \text{{goalie effect}} \times ({per_goal:.2f})\right)",
+           note="Fit on five seasons of games (fit on four, tested on the fifth). Applying the full index "
+                "predicted goals against worse than no adjustment: across every range of opponent strength, "
+                "actual extra goals ran at a third to a half of the raw index. Smooth curves didn't beat this "
+                "capped line.")
 
     metric("Matchup rating (🟢 easy · 🟡 average · 🔴 tough)", "Lineup → Start / sit by night",
            f"A label for the index that matters: goals-allowed for skaters, goals-scored for goalies. An opponent "

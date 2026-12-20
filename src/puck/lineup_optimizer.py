@@ -99,6 +99,10 @@ class GameValuer:
         """The opponent index that matters for this player (goals allowed or goals scored)."""
         return self._team_index(opp, "gf_index" if p.is_goalie else "ga_index")
 
+    def opp_effect(self, p: RosterPlayer, opp: str | None) -> float:
+        """The opponent's matchup effect for this player (see :mod:`src.puck.matchups`)."""
+        return self._team_index(opp, "goalie_effect" if p.is_goalie else "skater_effect")
+
     def rating(self, p: RosterPlayer, opp: str | None) -> str:
         """'easy' / 'avg' / 'tough' matchup for this player against ``opp``."""
         return matchup_rating(self.opp_index(p, opp), goalie=p.is_goalie)
@@ -113,7 +117,7 @@ class GameValuer:
             fp = g.get("proj_fp_pg")
             if pd.isna(share) or pd.isna(fp):
                 return 0.0
-            delta = goalie_matchup_delta(g.get("ga_pg"), self.opp_index(p, opp), self.scoring) if opp else 0.0
+            delta = goalie_matchup_delta(g.get("ga_pg"), self.opp_effect(p, opp), self.scoring) if opp else 0.0
             return float(share) * (float(fp) + delta)
         if p.player_id not in self.skaters.index:
             return 0.0
@@ -121,7 +125,7 @@ class GameValuer:
         fp = s.get("proj_fp_pg")
         if pd.isna(fp):
             return 0.0
-        factor = skater_matchup_factor(s.get("offense_share", 0.0), self.opp_index(p, opp)) if opp else 1.0
+        factor = skater_matchup_factor(s.get("offense_share", 0.0), self.opp_effect(p, opp)) if opp else 1.0
         return float(fp) * factor
 
 

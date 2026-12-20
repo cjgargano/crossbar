@@ -84,8 +84,9 @@ def team_week_outlook(sched: pd.DataFrame, start: date, end: date, *,
 
         * opp_ga_index / opp_sa_index / opp_gf_index: average opponent goals-allowed,
           shots-allowed and goals-scored indexes (>1 = above league average).
-        * opp_ga_sum, opp_ga_sum_off, opp_gf_sum: sums of (index - 1) over all games /
-          off-night games / all games, used by the matchup-adjusted weekly projections.
+        * opp_ga_sum, opp_ga_sum_off, opp_gf_sum: sums of the opponents' skater_effect
+          over all games / off-night games, and of their goalie_effect over all games
+          (see :mod:`src.puck.matchups`), used by the matchup-adjusted weekly projections.
     """
     week = sched[(sched["date"] >= start) & (sched["date"] <= end)]
     tg = team_games(week)
@@ -116,9 +117,11 @@ def team_week_outlook(sched: pd.DataFrame, start: date, end: date, *,
             row["opp_gf_index"] = round(float(gf_idx.mean()), 2)
             if "sa_index" in ctx:
                 row["opp_sa_index"] = round(float(ctx["sa_index"].mean()), 2)
-            row["opp_ga_sum"] = float((ga_idx - 1).sum())
-            row["opp_ga_sum_off"] = float(((ga_idx - 1) * off).sum())
-            row["opp_gf_sum"] = float((gf_idx - 1).sum())
+            sk_eff = ctx["skater_effect"].fillna(0.0).to_numpy()
+            g_eff = ctx["goalie_effect"].fillna(0.0).to_numpy()
+            row["opp_ga_sum"] = float(sk_eff.sum())
+            row["opp_ga_sum_off"] = float((sk_eff * off).sum())
+            row["opp_gf_sum"] = float(g_eff.sum())
         rows.append(row)
 
     out = pd.DataFrame(rows)
