@@ -26,7 +26,6 @@ from datetime import date
 from pathlib import Path
 
 import streamlit as st
-import streamlit.components.v1 as components
 
 from src.ui.theme import page_header
 
@@ -58,6 +57,21 @@ class Research:
 
 
 RESEARCH: list[Research] = [
+    Research(
+        title="SNIPE notebook: predicting fantasy points in a single game",
+        path="research/snipe_game_model/index.html",
+        description="Working log for the per-game skater model behind start/sit and add/drop: scope, hypothesis, "
+                    "data, how models are judged, dated findings and next steps. Latest (entry 2): per-stat models "
+                    "summed beat everything tested; forward/defense splits added nothing; on close start/sit calls "
+                    "the model picks the better player 54.3% of the time vs 52.3% for the current projection.",
+        category="Data & methods",
+        published=date(2026, 12, 20),
+        tags=("SNIPE", "Modeling", "Skaters", "Methodology", "Living document", "Multi-season"),
+        keywords=("prediction", "projection", "baseline", "70/20/10", "gradient boosting", "ridge", "noise",
+                  "regression to the mean", "shooting %", "ice time", "power play", "age", "aging curve",
+                  "draft pick", "experience", "rookies", "EDA", "features", "backtest", "start/sit", "add/drop",
+                  "per-stat", "components", "forwards", "defensemen", "walk-forward", "linemates", "goalie", "injury"),
+    ),
     Research(
         title="Goalie scoring review",
         path="research/goalie_scoring_review/index.html",
@@ -136,7 +150,7 @@ def _card(r: Research) -> None:
             st.warning(f"Report file not found: `{r.path}`", icon=":material/error:")
         elif reading:
             st.caption(f"`{r.path}`: open the file in any browser for a full-window view.")
-            components.html(r.file.read_text(encoding="utf-8"), height=REPORT_HEIGHT, scrolling=True)
+            st.iframe(r.file, height=REPORT_HEIGHT)  # our own report files, from the repo
 
 
 def render() -> None:

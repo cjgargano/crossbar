@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SNIPE notebook: predicting fantasy points in a single game</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;800&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f0f10);--ink:light-dark(#111,#f2f2f2);--mute:light-dark(#5c5c5c,#a9a9a9);--line:light-dark(#e4e4e4,#2a2a2c);--org:#f74902;--grey:light-dark(#b9b9b9,#5a5a5e);--band:#111;--bandink:#fff;--card:light-dark(#f6f6f4,#18181a)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Outfit,Inter,sans-serif;line-height:1.1;margin:0}
+.wrap{max-width:1000px;margin:0 auto;padding:0 18px}
+header{background:var(--band);color:var(--bandink);border-top:8px solid var(--org);padding:34px 0 30px}
+header h1{font-size:clamp(28px,5.5vw,44px);font-weight:800}
+header h1 b{color:var(--org)}
+header p{margin:12px 0 0;max-width:68ch;color:#d6d6d6}
+.dated{display:block;font-size:13px;color:#bdbdbd;margin-bottom:10px}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:26px}
+.fig{border-top:3px solid #444;padding-top:10px}.fig.hot{border-color:var(--org)}
+.fig strong{display:block;font:800 clamp(26px,5vw,40px)/1 Outfit,sans-serif}.fig.hot strong{color:var(--org)}
+.fig span{font-size:14px;color:#cfcfcf}
+nav{border-bottom:1px solid var(--line);padding:12px 0;font-size:14px}
+nav a{color:var(--mute);margin-right:16px;text-decoration:none;white-space:nowrap}nav a:hover{color:var(--org)}
+section{padding:30px 0 6px}
+h2{font-size:clamp(22px,4vw,28px);font-weight:600;margin-bottom:8px}
+h3{font-size:19px;font-weight:600;margin:24px 0 6px}
+.sub{color:var(--mute);margin:0 0 14px;font-size:15px}
+p{max-width:75ch}
+.entry{display:inline-block;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--org);margin-bottom:4px}
+.note{background:var(--card);border-left:3px solid var(--org);padding:12px 16px;margin:14px 0;max-width:75ch}
+.note.plain{border-color:var(--grey)}
+table{width:100%;border-collapse:collapse;font-size:14.5px;margin:6px 0 4px}
+th,td{padding:8px 8px;border-bottom:1px solid var(--line);text-align:right;vertical-align:top}
+th:first-child,td:first-child{text-align:left}
+th{font-weight:600;color:var(--mute);font-size:13px}
+td.l,th.l{text-align:left}
+tr.hot td{font-weight:600}
+.scroll{overflow-x:auto}
+ul,ol{padding-left:22px;margin:6px 0;max-width:75ch}li{margin:5px 0}
+code{font-size:13.5px;background:var(--card);padding:1px 5px;border-radius:3px}
+.key{display:flex;flex-wrap:wrap;gap:16px;font-size:13px;color:var(--mute);margin:4px 0 8px}
+.key i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+/* dumbbell: baseline vs model error */
+.db{display:grid;grid-template-columns:120px minmax(0,1fr);gap:6px 12px;align-items:center;font-size:13.5px}
+.db .lab{color:var(--mute)}
+.db .track{position:relative;height:26px;border-left:1px solid var(--line)}
+.db .seg{position:absolute;top:12px;height:2px;background:var(--grey)}
+.db .dot{position:absolute;top:7px;width:12px;height:12px;margin-left:-6px;border-radius:50%;border:2px solid var(--bg)}
+.db .dot.b{background:var(--grey)}.db .dot.m{background:var(--org)}
+.db .v{position:absolute;top:-1px;font-size:12px;color:var(--mute);white-space:nowrap}
+.db .ax{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);grid-column:2}
+/* diverging bars: year-over-year change */
+.dv{display:grid;grid-template-columns:90px minmax(0,1fr);gap:5px 12px;align-items:center;font-size:13.5px}
+.dv .lab{color:var(--mute)}
+.dv .track{position:relative;height:22px}
+.dv .zero{position:absolute;left:32%;top:-3px;bottom:-3px;border-left:1px solid var(--ink)}
+.dv .bar{position:absolute;top:3px;height:16px;border-radius:0 4px 4px 0;background:var(--org)}
+.dv .bar.neg{background:var(--grey);border-radius:4px 0 0 4px}
+.dv .v{position:absolute;top:1px;font-size:12px;color:var(--mute);white-space:nowrap}
+footer{color:var(--mute);font-size:13px;padding:24px 0 36px;border-top:1px solid var(--line);margin-top:30px}
+@media(max-width:640px){.figs{grid-template-columns:1fr}.db,.dv{grid-template-columns:78px minmax(0,1fr)}table{font-size:13px}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<span class="dated">Started Dec 20, 2026 · Last updated Dec 20, 2026 (entry 2) · Data through Dec 18, 2026</span>
+<h1>SNIPE notebook: predicting <b>fantasy points in a single game</b></h1>
+<p>A working log for the per-game model behind start/sit and add/drop. Single games are about 90% noise, but the current projection can be beaten in every season tested. The best version so far predicts each scoring stat separately (goals, assists, hits and so on) and adds them up. On close start/sit calls, it picks the better player 54.3% of the time, against 52.3% for the current projection.</p>
+<div class="figs">
+<div class="fig"><strong>~10%</strong><span>of game-to-game variation in fantasy points that any model can hope to explain</span></div>
+<div class="fig hot"><strong>0.21 → 0.24</strong><span>how well each night's predictions rank players: current projection vs. per-stat model, all seasons (walk-forward)</span></div>
+<div class="fig hot"><strong>+0.11</strong><span>fantasy points per close start/sit call, per-stat model's pick vs. the current projection's pick</span></div>
+</div>
+</div></header>
+
+<nav><div class="wrap">
+<a href="#scope">Scope</a><a href="#hypothesis">Hypothesis</a><a href="#data">Data</a><a href="#method">Method</a><a href="#findings">Findings</a><a href="#thoughts">Working thoughts</a><a href="#next">Next steps</a><a href="#log">Decision log</a>
+</div></nav>
+
+<main class="wrap">
+
+<section id="scope">
+<h2>What we're building</h2>
+<ul>
+<li><b>Model 1, now: fantasy points for one skater in one game</b>, under our league's scoring (G 3, A 2, +/- 0.5, PPP 1, SHP 2, GWG 1, HIT 0.3, BLK 0.3). Start/sit uses it game by game. Add/drop adds it up over the next 7 or 14 days of a player's schedule.</li>
+<li><b>Model 2, pinned until the offseason: a season-long projection</b> for draft strategy. Not started.</li>
+<li>Goalies get their own per-game model later. Their scoring and drivers (starts, team defense, save %) are different enough to model separately.</li>
+</ul>
+</section>
+
+<section id="hypothesis">
+<h2>Hypothesis</h2>
+<p>We can predict a player's fantasy points in a single game more accurately than the current projection by combining:</p>
+<ol>
+<li><b>his own prior performance:</b> more than this season's average, weighted and regressed sensibly;</li>
+<li><b>his team and teammates:</b> how well his team is scoring and who he's playing with;</li>
+<li><b>his opponent:</b> how much they're allowing lately;</li>
+<li><b>who he is:</b> age, years in the league, and draft position, since recent high picks may be due for a breakout.</li>
+</ol>
+</section>
+
+<section id="data">
+<h2>Data</h2>
+<p><b>The game store</b> has five regular seasons, 2022-23 through this season to Dec 18. That's 209,582 skater-games: box score stats, ice time split by even strength and power play, shot attempts with location and danger level, faceoffs taken, and 5-on-5 on-ice shot, high-danger and goal shares.</p>
+<p><b>Player profiles</b> (new, Dec 20) come from each player's public NHL page, for all 1,541 players in the store: birth date, draft year, round and overall pick (82% drafted), height and weight, and 52,725 season lines from every league he's played in. That covers NHL seasons before 2022 and junior, college, AHL and European production. They're saved in <code>data/players/</code>, refreshed with <code>scripts/update_players.py</code>, and parsed by <code>src/snipe/player_bio.py</code>.</p>
+<p><b>The per-game table</b> (<code>src/snipe/features.py</code>) has one row per skater per game, with about 200 features. <b>Every feature uses only games before that game's date</b>, so a model can never see the result it's predicting. Feature groups:</p>
+<div class="scroll"><table>
+<tr><th class="l">Group</th><th class="l">Windows</th><th class="l">What's in it</th></tr>
+<tr><td>His own games</td><td class="l">season to date, last 30 days, last 14 days, last 10 games, previous season, all stored games</td><td class="l">FP per game; goals, assists, PPP, shots, hits, blocks and +/- per game; ice time, PP time and share of the team's PP; points, shot attempts and high-danger attempts per 60; shooting %; 5-on-5 shot, high-danger and goal shares</td></tr>
+<tr><td>His team</td><td class="l">season to date, last 30 / 14 days</td><td class="l">goals for and against, shots, 5-on-5 shot and high-danger shares, PP% and PK%, penalties drawn and taken, goals indexes, rest days</td></tr>
+<tr><td>His opponent</td><td class="l">same as team</td><td class="l">same as team, plus the app's skater matchup effect</td></tr>
+<tr><td>Game</td><td class="l">n/a</td><td class="l">home/away, back-to-back, game number in the season</td></tr>
+<tr><td>Player traits</td><td class="l">as of the game</td><td class="l">age, draft pick, years since draft, undrafted flag, career NHL games and seasons, height, weight</td></tr>
+<tr><td>Baselines</td><td class="l">n/a</td><td class="l">the app's 70/20/10 projection, with and without the matchup adjustment</td></tr>
+</table></div>
+</section>
+
+<section id="method">
+<h2>How models are judged</h2>
+<ul>
+<li><b>Walk-forward across all seasons</b> (from entry 2): the model is refit at four points in each season (Oct 1, Nov 15, Jan 1, Feb 15) on every earlier game, and predicts the games up to the next refit. That covers 2023-24 to now, 158,741 test games; 2022-23 is training only because it has no previous season. This is how the model would be refit during a season. (Entry 1 used a simpler version: fit on earlier seasons, test on one later season.)</li>
+<li><b>Error per game (RMSE):</b> the typical miss, in fantasy points. Lower is better. This is the headline number.</li>
+<li><b>Within-night ranking:</b> on each date, the rank correlation between predicted and actual points across all players who played. Start/sit is a ranking decision, so this is the number closest to "does it pick the right guys."</li>
+<li><b>Split by games into the season.</b> Early-season games behave very differently from late-season games, so every comparison is also broken out by how many games his team has played.</li>
+<li><b>Start/sit replay</b> (from entry 2): pairs of players at the same position on the same night that the current projection rates within 0.5 points of each other, the close calls where a projection actually decides. For each model: how often its pick outscored the other player, and the average points of its pick.</li>
+<li><b>The baseline to beat</b> is the app's current projection: 70% season, 20% last 30 days, 10% last 14 days FP per game, adjusted for the opponent.</li>
+</ul>
+</section>
+
+<section id="findings">
+<h2>Findings</h2>
+<p class="sub">Newest entry first.</p>
+
+<span class="entry">Entry 2 · Dec 20, 2026 · new features, forward/defense split, per-stat models</span>
+<p class="sub">Script: <code>research/snipe_game_model/model_2_iteration.py</code> (about 45 minutes); predictions saved to <code>data/snipe/model2_predictions.parquet</code>.</p>
+<p>Seven versions, each scored walk-forward on the same 158,741 games from 2023-24 to Dec 18, 2026:</p>
+<div class="scroll"><table>
+<tr><th class="l">Model</th><th>Error per game</th><th>Nightly ranking</th><th>Close calls won</th><th>Avg points of pick</th></tr>
+<tr><td>M0 Current projection (70/20/10 + matchup)</td><td>2.330</td><td>0.208</td><td>52.3%</td><td>1.70</td></tr>
+<tr><td>M1 Gradient boosting, first-pass features</td><td>2.258</td><td>0.232</td><td>53.5%</td><td>1.79</td></tr>
+<tr><td>M2 M1 + goalie, absence and teammate features</td><td>2.258</td><td>0.233</td><td>53.8%</td><td>1.79</td></tr>
+<tr><td>M3 M2, separate forward / defense models</td><td>2.258</td><td>0.234</td><td>54.0%</td><td>1.80</td></tr>
+<tr class="hot"><td>M4 M2 as per-stat models, summed</td><td>2.251</td><td>0.243</td><td>54.3%</td><td>1.81</td></tr>
+<tr><td>M5 Per-stat, separate forward / defense</td><td>2.250</td><td>0.242</td><td>54.4%</td><td>1.80</td></tr>
+<tr><td>M6 Structured linear model (~20 features)</td><td>2.250</td><td>0.232</td><td>54.0%</td><td>1.81</td></tr>
+<tr><td>Average of M4 and M6</td><td>2.246</td><td>0.241</td><td>n/a</td><td>n/a</td></tr>
+</table></div>
+<p class="sub">Close calls: 22,514 pairs the current projection rated within 0.5 points of each other. "Avg points of pick" is the average fantasy points scored by the player each model would have started.</p>
+
+<h3>1. Per-stat models win, and they don't add variance</h3>
+<p>Predicting goals, assists, PPP, SHP, GWG, plus/minus, hits and blocks separately, then adding them with the league's scoring, gave the best ranking of any model: 0.243, against 0.233 for one model of total points and 0.208 for the current projection. It also had lower error. The worry was that adding up eight predictions would add up their noise. It doesn't, because each one is an <i>expected</i> value, and expected values add cleanly. Each stat also gets the treatment it needs: hits and blocks are steady and can be trusted, while goals get pulled hard toward the player's long-run level. It improved every season and every stage of the season. One thing to fix: it under-predicts slightly on average (1.81 vs 1.84 actual points), which is a simple adjustment.</p>
+
+<h3>2. Separate forward and defense models: no gain</h3>
+<p>Splitting by position didn't help, either for the total-points model (2.258 both ways) or for the per-stat models (2.251 vs 2.250). Defensemen have lower error (1.90 vs 2.41 for forwards), but only because they score less. A single model already tells them apart through position and their stats (ice time, shots, hits, blocks). I'd keep one model for all skaters: half as many models to maintain, with the same accuracy.</p>
+<div class="scroll"><table>
+<tr><th class="l">Error per game</th><th>Current</th><th>One model</th><th>F/D split</th><th>Per-stat</th><th>Per-stat, F/D split</th></tr>
+<tr><td>Forwards (105,328 games)</td><td>2.494</td><td>2.417</td><td>2.418</td><td>2.410</td><td>2.409</td></tr>
+<tr><td>Defensemen (53,413 games)</td><td>1.966</td><td>1.905</td><td>1.903</td><td>1.899</td><td>1.899</td></tr>
+</table></div>
+
+<h3>3. The new features barely moved the total</h3>
+<p>Adding the opposing starter, returns from absence and teammates (M1 → M2) left the error unchanged and nudged ranking up by 0.001. With the information split into groups and each group scrambled in turn, the model does use the <b>opposing goalie</b> (+0.005 error when scrambled) and <b>teammates</b> (+0.003). But they overlap with what it already knew: opponent goals allowed already reflects their goalie, and a player's own recent ice time already reflects his line. <b>Returns from absence</b> showed nothing, and neither did team-level stats.</p>
+<div class="scroll"><table>
+<tr><th class="l">Feature group</th><th>Error increase when scrambled</th></tr>
+<tr><td>His own games, all stored</td><td>+0.021</td></tr>
+<tr><td>His own games, last 14 days</td><td>+0.017</td></tr>
+<tr><td>Opponent</td><td>+0.011</td></tr>
+<tr><td>His own season to date</td><td>+0.007</td></tr>
+<tr><td>Opposing starting goalie</td><td>+0.005</td></tr>
+<tr><td>His previous season</td><td>+0.004</td></tr>
+<tr><td>Teammates (linemates, PP mates, regulars out)</td><td>+0.003</td></tr>
+<tr><td>His last 10 games / last 30 days</td><td>+0.001 each</td></tr>
+<tr><td>Return from absence</td><td>0.000</td></tr>
+<tr><td>Team</td><td>−0.001</td></tr>
+</table></div>
+
+<h3>4. The structured model is the best calibrated, but ranks less well</h3>
+<p>The talent × deployment × context linear model (M6) matched the best error (2.250) with about 20 features and almost no average bias (1.84 vs 1.84). But it ranks players less well (0.232): it gets each player's level right but is less sharp at telling tonight's close options apart. Averaging it with the per-stat model gives the lowest error of all (2.246) at a slightly lower ranking (0.241). For start/sit, ranking matters most, so the per-stat model leads. The structured model stays useful as a cross-check and as the explainable version for the Definitions page.</p>
+
+<h3>5. What it means for start/sit</h3>
+<p>On close calls, the per-stat model's pick outscored the other player 54.3% of the time, against 52.3% for the current projection, and scored 0.11 more points on average. That sounds small, but it applies to every close decision: with a handful of close calls a week, it's roughly half a point a week, a few points a month. The gain is largest in October and November, when the current projection leans on a few games of this season.</p>
+<div class="scroll"><table>
+<tr><th class="l">Error per game, by games into the season</th><th>1–10</th><th>11–20</th><th>21–40</th><th>41+</th></tr>
+<tr><td>Current projection</td><td>2.431</td><td>2.224</td><td>2.271</td><td>2.373</td></tr>
+<tr class="hot"><td>Per-stat model (M4)</td><td>2.158</td><td>2.168</td><td>2.237</td><td>2.358</td></tr>
+</table></div>
+
+<span class="entry" style="margin-top:28px">Entry 1 · Dec 20, 2026 · first EDA pass</span>
+<p class="sub">Scripts: <code>research/snipe_game_model/eda_1_target_baselines.py</code>, <code>eda_2_model_headroom.py</code>, <code>eda_3_player_traits.py</code>.</p>
+
+<h3>1. A single game is mostly noise</h3>
+<p>Skaters average 1.84 fantasy points a game, with a spread of ±2.37. One game in five scores zero or less, and one in ten scores 5 or more.</p>
+<div class="scroll"><table>
+<tr><th>Points in the game</th><th>Negative</th><th>Exactly 0</th><th>0.1–1</th><th>1.1–2</th><th>2.1–3</th><th>3.1–5</th><th>5.1–8</th><th>8+</th></tr>
+<tr><td>Share of games</td><td>14.2%</td><td>6.0%</td><td>31.9%</td><td>13.1%</td><td>9.7%</td><td>15.3%</td><td>7.4%</td><td>2.5%</td></tr>
+</table></div>
+<p>To see how much of that is predictable, I split each player-season (2,439 player-seasons with 40+ games) into odd and even games and compared the two halves. Players' true averages differ, but <b>only about 10% of the game-to-game variation comes from who the player is. The other 90% is that night's luck.</b> Even knowing every player's true talent exactly, the error couldn't drop much below about 2.30 points a game for established players.</p>
+<p>The parts of the score differ a lot in how predictable they are:</p>
+<div class="scroll"><table>
+<tr><th>Stat</th><th>Share of FP</th><th>Share of FP swings</th><th>Predictable share, game to game</th></tr>
+<tr><td>Ice time</td><td>n/a</td><td>n/a</td><td>71%</td></tr>
+<tr><td>Hits</td><td>20%</td><td>2%</td><td>31%</td></tr>
+<tr><td>Blocks</td><td>13%</td><td>2%</td><td>24%</td></tr>
+<tr><td>Shots on goal</td><td>n/a</td><td>n/a</td><td>22%</td></tr>
+<tr><td>Power-play points</td><td>6%</td><td>7%</td><td>12%</td></tr>
+<tr><td>Assists</td><td>31%</td><td>31%</td><td>9%</td></tr>
+<tr><td>Goals</td><td>28%</td><td>39%</td><td>8%</td></tr>
+<tr><td>Plus/minus</td><td>0%</td><td>15%</td><td>1%</td></tr>
+</table></div>
+<div class="note">Goals and assists drive most of the swings and are the least predictable. Hits, blocks, shots and ice time are steady. A model that predicts each part separately, then adds them up, may do better than one that predicts the total directly.</div>
+
+<h3>2. The current projection is weakest early in the season</h3>
+<p>Error per game across all five seasons, for games with a projection:</p>
+<div class="scroll"><table>
+<tr><th>Prediction</th><th>Error per game</th></tr>
+<tr><td>League average for everyone</td><td>2.370</td></tr>
+<tr><td>Last 10 games</td><td>2.362</td></tr>
+<tr><td>Current projection (70/20/10)</td><td>2.336</td></tr>
+<tr><td>Current projection + matchup</td><td>2.333</td></tr>
+<tr><td>Season to date only</td><td>2.332</td></tr>
+<tr><td>Previous season (73% of games have one)</td><td>2.310</td></tr>
+<tr class="hot"><td>All stored games before this one</td><td>2.287</td></tr>
+</table></div>
+<p>A player's average over every stored game beats the current projection by a wide margin. Most of the gap is early in the season: in a team's first five games, last season predicts better than this season's few games (2.20 vs 2.54 error). By 10–20 games the two are even.</p>
+
+<h3>3. Hot streaks are overrated</h3>
+<p>I compared each stat with the current projection's miss (actual minus projected). The strongest signals are all <i>negative</i>. Players who have been scoring more than usual lately, with a high shooting %, a high plus/minus, or a hot team, tend to score <i>less</i> than the projection says.</p>
+<div class="scroll"><table>
+<tr><th>Feature</th><th>Correlation with the projection's miss</th></tr>
+<tr><td>FP per game, last 30 days</td><td>−0.18</td></tr>
+<tr><td>Points per 60, season</td><td>−0.17</td></tr>
+<tr><td>Plus/minus per game, season</td><td>−0.15</td></tr>
+<tr><td>Shooting %, season</td><td>−0.13</td></tr>
+<tr><td>Team goals per game, season</td><td>−0.09</td></tr>
+<tr><td>FP per game, all stored games</td><td>−0.07</td></tr>
+</table></div>
+<div class="note plain">Even with 70% on the season, the current projection still chases luck. Shooting % and plus/minus barely carry from game to game (plus/minus is about 1% predictable), so the model should pull them strongly back toward the player's long-run level and the league norm.</div>
+
+<h3>4. How much a model can gain</h3>
+<p>Fit on all earlier seasons, then tested on each later season:</p>
+<div class="scroll"><table>
+<tr><th>Model</th><th>2025-26 error</th><th>2025-26 ranking</th><th>2026-27 error</th><th>2026-27 ranking</th></tr>
+<tr><td>Current projection + matchup</td><td>2.312</td><td>0.201</td><td>2.420</td><td>0.190</td></tr>
+<tr><td>All stored games before this one</td><td>2.263</td><td>n/a</td><td>2.306</td><td>n/a</td></tr>
+<tr><td>Linear model, 9 features</td><td>2.248</td><td>n/a</td><td>2.290</td><td>n/a</td></tr>
+<tr class="hot"><td>Gradient boosting, ~190 features</td><td>2.250</td><td>0.225</td><td>2.282</td><td>0.233</td></tr>
+</table></div>
+<p>This season (2026-27, through Dec 18), by games into the season:</p>
+<div class="key"><span><i style="background:var(--grey)"></i>Current projection</span><span><i style="background:var(--org)"></i>Gradient boosting</span></div>
+<div class="db" id="db"></div>
+<p>The biggest gain is in the first 10 games. It narrows as the season fills in, but the model still wins at every stage. A simple 9-feature linear model gets most of the way there, so the gain mostly comes from a few ideas: lean on longer history, regress hot stretches, and track ice time. Piling on features adds little so far.</p>
+<p><b>What the model leans on most</b> (how much the error rises if the feature is scrambled): FP per game over all stored games, by far; then <b>power-play share and ice time over the last 14 days</b>; then the current projection; shots per game; career PP share; position; and a few opponent stats (5-on-5 high-danger share, goals per game, shots allowed). <i>Recent deployment matters even though recent scoring doesn't.</i> A promotion to PP1 or the top six shows up in ice time before it shows up in points.</p>
+
+<h3>5. Age, draft position and experience</h3>
+<p>Year-over-year change in FP per game, for players with 20+ games in both seasons (2,323 player-seasons):</p>
+<div class="dv" id="dv"></div>
+<p>Among players under 24:</p>
+<div class="scroll"><table>
+<tr><th>Draft pick</th><th>Player-seasons</th><th>Change in FP/G next season</th><th>Change in ice time</th></tr>
+<tr><td>1–5</td><td>75</td><td>+0.21</td><td>+0.8 min</td></tr>
+<tr><td>6–15</td><td>79</td><td>+0.21</td><td>+0.8 min</td></tr>
+<tr><td>16–32</td><td>74</td><td>+0.09</td><td>+0.5 min</td></tr>
+<tr><td>33–64</td><td>60</td><td>+0.11</td><td>+0.7 min</td></tr>
+<tr><td>65+</td><td>35</td><td>+0.15</td><td>+0.7 min</td></tr>
+</table></div>
+<p>By experience, players with under 164 career NHL games improve about +0.18 to +0.20 a season, against +0.06 after that.</p>
+<div class="note">The hypothesis holds: young players and top-15 picks keep improving, and players past 30 decline. But adding these traits to the per-game model gained only 0.001–0.002 in error and about +0.003 in ranking, because the current season's numbers already show how a player is doing now. Traits matter where the model leans on <i>older</i> data: a career average under-predicts players 21 and under by +0.11 points a game and over-predicts players 34+ by −0.21. So an age adjustment is needed once longer history goes into the model. For the offseason draft model, age and draft pedigree will be central.</div>
+</section>
+
+<section id="thoughts">
+<h2>Working thoughts</h2>
+<ul>
+<li><b>After entry 2, the lead candidate is a single per-stat model for all skaters</b> (M4). It has the best ranking and the best start/sit results, and it doesn't need forward/defense versions.</li>
+<li><b>Information needed on game day:</b> the goalie and teammate features use tonight's confirmed starter and lineup. They help only a little, so the model needs a fallback for nights they aren't known yet: the team's likely starter, and the recent lineup. Or drop them, if a version without them is just as good.</li>
+<li><b>A likely model shape:</b> (1) a <i>talent</i> estimate from all past seasons, weighted toward recent ones, pulled toward the league norm for his role, and adjusted for age; times (2) <i>deployment</i>, his expected ice time and PP share from the last couple of weeks; adjusted by (3) <i>context</i>: opponent, team, home/away and rest. That's easy to explain on the Definitions page, and it should capture most of what gradient boosting found.</li>
+<li><b>Predict the parts, then add them up?</b> Hits and blocks are steady and goals are noisy. Separate models for goals, assists, PPP, hits, blocks and +/- would each get the regression it needs.</li>
+<li><b>A ceiling for "upside" starts.</b> Besides the expected points, the chance of a 5+ point game could help on nights when a manager needs a big game.</li>
+<li><b>What the error number can't show:</b> a 0.13 drop in error sounds small next to a ±2.3 spread. But the noise floor is about 2.30, so the model closes most of the reachable gap this season. The ranking gain (0.19 → 0.23) is the better guide to start/sit value. The next step is to turn it into "points gained per week" in simulated lineups.</li>
+<li><b>Caveat:</b> the 2026-27 test runs only through Dec 18. That makes it early-season heavy, which is where the model gains most. 2025-26, a full season, is the more conservative estimate.</li>
+</ul>
+</section>
+
+<section id="next">
+<h2>Next steps</h2>
+<p class="sub">Done in entry 2: teammates, opposing goalie, returns from absence, the structured model, forward/defense split, per-stat models, start/sit replay.</p>
+<ol>
+<li><b>Slim the per-stat model down:</b> test it without the absence, team, goalie and teammate groups, to see what the game-day information is worth. Then tune it (tree settings, loss per stat) and fix its small under-prediction.</li>
+<li><b>Run it alongside the app:</b> show its projection next to the current one in start/sit and the weekly outlook for a few weeks before switching. Refit weekly.</li>
+<li><b>Upside:</b> the chance of a 5+ point game, for nights when a manager needs a big game.</li>
+<li><b>Goalie per-game model.</b></li>
+<li><b>Offseason:</b> the season-long draft model, where age, draft position and experience come back in.</li>
+</ol>
+</section>
+
+<section id="log">
+<h2>Decision log</h2>
+<div class="scroll"><table>
+<tr><th class="l">Date</th><th class="l">Decision</th></tr>
+<tr><td>Dec 20, 2026</td><td class="l">Target is fantasy points in a single game, not a 7-day total. Add/drop uses sums of game predictions over 7 or 14 days.</td></tr>
+<tr><td>Dec 20, 2026</td><td class="l">Season-long (draft) model pinned until the offseason.</td></tr>
+<tr><td>Dec 20, 2026</td><td class="l">Judging: fit on earlier seasons and test on later ones; error per game plus within-night ranking, split by games into the season; baseline is the app's 70/20/10 projection with the matchup adjustment.</td></tr>
+<tr><td>Dec 20, 2026</td><td class="l">Added NHL player profiles (age, draft, career by league) for all 1,541 stored players; installed scikit-learn and scipy.</td></tr>
+<tr><td>Dec 20, 2026</td><td class="l">Earlier the same day, the app's goals indexes moved to 70/20/10 and the matchup adjustments were refit to a five-season backtest, so the baseline already includes those changes.</td></tr>
+<tr><td>Dec 20, 2026</td><td class="l"><b>Testing is walk-forward across all seasons</b> (2023-24 to now; 2022-23 is training only): the model is refit through each season on every earlier game, as it would be refit in-season. A random sample of games was considered and rejected: teammates in the same game share that night's result and the model would train on later games, which overstated the gain by about half (ranking 0.28 vs 0.23).</td></tr>
+<tr><td>Dec 20, 2026</td><td class="l"><b>Early-season games stay in</b> training and testing: they are real start/sit decisions, the model gains most there, and it needs them to learn how much to lean on last season. Every result is also reported by stage (games 1–10, 11–20, 21–40, 41+).</td></tr>
+<tr><td>Dec 20, 2026</td><td class="l"><b>Age, draft and experience dropped</b> from the per-game model (they added ~0.002); kept for the season-long draft model.</td></tr>
+<tr><td>Dec 20, 2026</td><td class="l">Iteration 2 tests forward/defense split models and per-stat models (your ideas) alongside the new teammate, goalie and absence features, all on the same walk-forward games.</td></tr>
+</table></div>
+</section>
+</main>
+
+<footer><div class="wrap">
+CROSSBAR · SNIPE (Statistical NHL Intelligence &amp; Predictive Engine). Scripts and this page live in <code>research/snipe_game_model/</code>; the per-game table is built by <code>src/snipe/features.py</code>. Regular-season games only. Fantasy points use the league's skater scoring.
+</div></footer>
+
+<script>
+// Error per game by games into the season, 2026-27 test (current projection vs gradient boosting).
+const DB = [["1–5 games", 2.643, 2.204], ["6–10", 2.354, 2.211], ["11–20", 2.307, 2.260], ["21–40", 2.424, 2.385]];
+const lo = 2.1, hi = 2.75, pct = v => (v - lo) / (hi - lo) * 100;
+const db = document.getElementById("db");
+for (const [lab, b, m] of DB) {
+  db.insertAdjacentHTML("beforeend",
+    `<div class="lab">${lab}</div><div class="track" title="${lab}: current ${b.toFixed(2)}, model ${m.toFixed(2)}">
+      <div class="seg" style="left:${pct(m)}%;width:${pct(b) - pct(m)}%"></div>
+      <div class="dot m" style="left:${pct(m)}%"></div><div class="dot b" style="left:${pct(b)}%"></div>
+      <span class="v" style="left:calc(${pct(m)}% - 46px)">${m.toFixed(2)}</span>
+      <span class="v" style="left:calc(${pct(b)}% + 10px)">${b.toFixed(2)}</span></div>`);
+}
+db.insertAdjacentHTML("beforeend", `<div class="ax"><span>${lo.toFixed(1)}</span><span>error per game (lower is better)</span><span>${hi.toFixed(2)}</span></div>`);
+
+// Year-over-year change in FP per game by age.
+const DV = [["21 and under", 0.369, 35], ["22–23", 0.147, 151], ["24–25", 0.051, 314], ["26–27", -0.012, 361],
+            ["28–29", -0.048, 398], ["30–31", -0.084, 380], ["32–33", -0.064, 313], ["34+", -0.172, 371]];
+const zero = 32, scale = 68 / 0.4;  // % per FP/G
+const dv = document.getElementById("dv");
+for (const [lab, v, n] of DV) {
+  const w = Math.abs(v) * scale, left = v >= 0 ? zero : zero - w;
+  const txt = (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(2);
+  const vpos = v >= 0 ? `left:calc(${zero + w}% + 6px)` : `left:calc(${left}% - 44px)`;
+  dv.insertAdjacentHTML("beforeend",
+    `<div class="lab">${lab}</div><div class="track" title="${lab}: ${txt} FP/G next season (${n} player-seasons)">
+      <div class="zero"></div><div class="bar ${v < 0 ? "neg" : ""}" style="left:${left}%;width:${w}%"></div>
+      <span class="v" style="${vpos}">${txt}</span></div>`);
+}
+</script>
+</body>
+</html>

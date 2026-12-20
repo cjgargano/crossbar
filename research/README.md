@@ -42,6 +42,25 @@ Barkey centering Philadelphia's third line since Nov 21.
 `index.html` is a hand-built snapshot of that output. The script prints the game log and
 the season / last 60 / last 30 day summaries that the page quotes.
 
+### SNIPE notebook: per-game model (`snipe_game_model/`)
+Started Dec 20, 2026. A living log, not a one-off report: scope and decisions, hypothesis,
+data, how models are judged, dated findings entries, working thoughts and next steps for
+the per-game skater fantasy-points model. Each EDA script prints the numbers quoted in an
+entry; the per-game table comes from `src/snipe/features.py` and player profiles from
+`scripts/update_players.py`.
+
+```powershell
+.venv\Scripts\python scripts\update_players.py                          # player profiles (age, draft, career)
+.venv\Scripts\python research\snipe_game_model\eda_1_target_baselines.py  # target, noise ceiling, baselines
+.venv\Scripts\python research\snipe_game_model\eda_2_model_headroom.py    # model vs baseline, later seasons
+.venv\Scripts\python research\snipe_game_model\eda_3_player_traits.py     # age, draft, experience
+.venv\Scripts\python -c "from src.snipe.pairs import build_all; build_all()"  # teammate shared ice time
+.venv\Scripts\python research\snipe_game_model\model_2_iteration.py      # entry 2 models (~45 min)
+```
+
+When adding to it, add a new "Entry N · date" block under Findings, update the
+"Last updated" line and the decision log, and keep earlier entries as they were.
+
 ## Adding a report
 1. Create `research/<short_name>/` containing `analysis.py` and the finished `index.html`,
    plus `template.html`, `build.py` and `data.json` if the page is built from data.

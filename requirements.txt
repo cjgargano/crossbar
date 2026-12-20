@@ -8,6 +8,6 @@ pandas>=2.2
 numpy>=1.26
 streamlit>=1.40
 
-# Phase 3 (SNIPE), uncomment when modeling starts:
-# scikit-learn>=1.5
-# scipy>=1.13
+# Phase 3 (SNIPE) modeling
+scikit-learn>=1.5
+scipy>=1.13
