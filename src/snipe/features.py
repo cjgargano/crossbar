@@ -23,6 +23,8 @@ Feature groups (column prefixes):
   missing teammates (:func:`add_teammates`). The starting goalies and tonight's
   lineups are usually known before puck drop (morning skates, confirmed starters),
   so these use tonight's actual starters and dressed players.
+  They are research-only: the app's model (:mod:`src.snipe.game_model`) leaves them
+  out, because they added ~0.001 in ranking and the app has no reliable starter feed.
 
 Player traits (age, draft position, NHL experience) come from
 :mod:`src.snipe.player_bio` and are joined by :func:`add_bio`. They added little to

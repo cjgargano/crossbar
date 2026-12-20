@@ -62,9 +62,10 @@ RESEARCH: list[Research] = [
         title="SNIPE notebook: predicting fantasy points in a single game",
         path="research/snipe_game_model/index.html",
         description="Working log for the per-game skater model behind start/sit and add/drop: scope, hypothesis, "
-                    "data, how models are judged, dated findings and next steps. Latest (entry 2): per-stat models "
-                    "summed beat everything tested; forward/defense splits added nothing; on close start/sit calls "
-                    "the model picks the better player 54.3% of the time vs 52.3% for the current projection.",
+                    "data, how models are judged, dated findings and next steps. Per-stat models summed beat everything "
+                    "tested (entry 2: close start/sit calls won 54.3% vs 52.3%; forward/defense splits added nothing). "
+                    "Entry 3: a lean 128-feature version with smoother settings is just as good, and game-day "
+                    "lineup information adds almost nothing.",
         category="Data & methods",
         published=date(2026, 12, 20),
         tags=("SNIPE", "Modeling", "Skaters", "Methodology", "Living document", "Multi-season"),
