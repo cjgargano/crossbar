@@ -90,14 +90,24 @@ def _snipe_forecast(mtime: float) -> pd.DataFrame | None:
 
 
 def snipe_forecast() -> pd.DataFrame | None:
-    """The latest SNIPE per-game forecast (scripts/update_snipe.py), or None if it hasn't run.
+    """The SNIPE per-game forecast, redone first if new games have arrived since it was made.
 
-    Cached per file version, so a new forecast shows up on the next page load.
+    Re-forecasting uses the saved model (about 10 seconds); fitting the model stays in
+    ``scripts/update_snipe.py``. Returns None if that script has never been run. If the
+    re-forecast fails, the previous forecast is shown.
     """
-    from src.snipe.forecast import FORECAST_PATH
-    if not FORECAST_PATH.exists():
-        return None
-    return _snipe_forecast(FORECAST_PATH.stat().st_mtime)
+    from src.snipe import forecast as snipe
+    path = snipe.FORECAST_PATH
+    current = _snipe_forecast(path.stat().st_mtime) if path.exists() else None
+    if snipe.MODEL_PATH.exists() and snipe.is_stale(current, game_store().version(), date.today()):
+        try:
+            with st.spinner("Updating SNIPE projections with the latest games..."):
+                snipe.run(store=game_store(), client=nhl_client(), allow_refit=False, log=lambda _m: None)
+        except Exception as exc:  # never break the page over the beta column
+            st.toast(f"SNIPE forecast update failed: {exc}", icon=":material/warning:")
+        if path.exists():
+            current = _snipe_forecast(path.stat().st_mtime)
+    return current
 
 
 @st.cache_data(ttl=6 * 3600, show_spinner=False)

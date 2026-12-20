@@ -14,7 +14,9 @@ The weekly job (``scripts/update_snipe.py``) does this:
    run's forecast is also appended to ``data/snipe/forecast_log/`` so it can be scored
    once the games are played.
 
-The app reads the saved forecast (:func:`load_forecast`); it never fits a model itself.
+The app reads the saved forecast, and re-forecasts with the saved model (seconds) whenever
+new games reach the store or the day changes (:func:`is_stale`), so SNIPE's form windows
+stay as current as Proj pts. It never fits a model itself: refits stay in the weekly job.
 """
 
 from __future__ import annotations
@@ -198,11 +200,18 @@ def forecast(model: GameModel, df: pd.DataFrame) -> pd.DataFrame:
     return rows[FORECAST_COLUMNS].reset_index(drop=True)
 
 
-def save_forecast(fc: pd.DataFrame, saved: SavedModel, made: datetime) -> Path:
-    """Write the live forecast and append a copy to the log."""
+def save_forecast(fc: pd.DataFrame, saved: SavedModel, made: datetime, start: date,
+                  store_version: float) -> Path:
+    """Write the live forecast and append a copy to the log.
+
+    ``start`` (the first forecast date) and ``store_version`` (the game store it was built
+    from) let the app tell when the forecast is out of date (:func:`is_stale`).
+    """
     fc = fc.copy()
     fc["made_at"] = pd.Timestamp(made)
     fc["model_fitted"] = pd.Timestamp(saved.fitted)
+    fc["start_date"] = pd.Timestamp(start)
+    fc["store_version"] = float(store_version)
     SNIPE_DIR.mkdir(parents=True, exist_ok=True)
     fc.to_parquet(FORECAST_PATH, index=False)
     FORECAST_LOG.mkdir(parents=True, exist_ok=True)
@@ -219,20 +228,36 @@ def load_forecast(path: Path = FORECAST_PATH) -> pd.DataFrame | None:
     return fc
 
 
+def is_stale(fc: pd.DataFrame | None, store_version: float, today: date) -> bool:
+    """True if the forecast predates the store's latest games or was made on an earlier day."""
+    if fc is None or "store_version" not in fc or fc.empty:
+        return True
+    return (float(fc["store_version"].iloc[0]) != float(store_version)
+            or pd.Timestamp(fc["start_date"].iloc[0]).date() != today)
+
+
 def needs_refit(saved: SavedModel | None, now: datetime) -> bool:
     return saved is None or (now - saved.fitted) > timedelta(days=REFIT_DAYS)
 
 
 def run(today: date | None = None, refit: bool = False, days: int = HORIZON_DAYS,
-        store: GameStore | None = None, client: NHLClient | None = None, log=print) -> pd.DataFrame:
-    """Build, refit if due, forecast and save. Returns the forecast."""
+        store: GameStore | None = None, client: NHLClient | None = None, log=print,
+        allow_refit: bool = True) -> pd.DataFrame | None:
+    """Build, refit if due, forecast and save. Returns the forecast.
+
+    With ``allow_refit=False`` (the app) it only forecasts with the saved model, however
+    old, and returns None if there is no saved model.
+    """
     now = datetime.now()
     today = today or now.date()
     store, client = store or GameStore(), client or NHLClient()
+    saved = load_model()
+    if saved is None and not allow_refit:
+        return None
+    store_version = store.version()
     df = build_forecast_table(store, client, today, days)
     log(f"table {len(df):,} rows, {int(df['upcoming'].sum()):,} upcoming skater-games")
-    saved = load_model()
-    if refit or needs_refit(saved, now):
+    if allow_refit and (refit or needs_refit(saved, now)):
         model = fit_model(df, today, log)
         last = training_rows(df)["date"].max()
         saved = SavedModel(model=model, fitted=now, trained_through=last.date())
@@ -240,7 +265,7 @@ def run(today: date | None = None, refit: bool = False, days: int = HORIZON_DAYS
     else:
         log(f"using the model fitted {saved.fitted:%Y-%m-%d %H:%M} (refits after {REFIT_DAYS} days)")
     fc = forecast(saved.model, df)
-    save_forecast(fc, saved, now)
+    save_forecast(fc, saved, now, today, store_version)
     log(f"saved {len(fc):,} predictions for {fc['date'].nunique() if len(fc) else 0} dates")
     return fc
 

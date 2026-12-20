@@ -72,7 +72,7 @@ The NHL feeds have no injury data, so [src/snipe/absences.py](src/snipe/absences
 
 ### SNIPE per-game forecast (beta)
 
-The Lineup page's **SNIPE pts** column is a second opinion from the SNIPE per-game model (see the research notebook). The app doesn't fit the model itself. Run this after the game store is up to date:
+The Lineup page's **SNIPE pts** column is a second opinion from the SNIPE per-game model (see the research notebook). Once a model has been fit, the app redoes the forecast by itself (about 10 seconds) whenever new games reach the store, so SNIPE pts track the same up-to-date form as Proj pts. Fitting the model (a few minutes) is left to this script, run weekly or after the first setup:
 
 ```powershell
 python -m scripts.update_snipe            # refit if the model is over a week old, then forecast the next 14 days

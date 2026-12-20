@@ -16,6 +16,7 @@ from src.puck.lineup_optimizer import Candidate, optimal_lineup
 from src.puck.roster import STARTING_SLOTS, RosterPlayer
 from src.puck.schedule import slate_tier
 from src.puck.snapshot import WeeklySnapshot
+from src.snipe.forecast import REFIT_DAYS
 from src.ui.data import snipe_forecast
 from src.ui.roster_state import page_data, show_issues, week_at_a_glance, week_subtitle
 from src.ui.theme import (
@@ -78,9 +79,13 @@ def _snipe_caption(fc: pd.DataFrame | None) -> str:
     if fc is None:
         return ("SNIPE pts (beta) appear here after running `python -m scripts.update_snipe`.")
     made, fitted = pd.Timestamp(fc["made_at"].iloc[0]), pd.Timestamp(fc["model_fitted"].iloc[0])
-    return (f"SNIPE pts (beta) = the per-game model from the SNIPE research notebook, shown next to the "
-            f"current projection for comparison; the plan still uses Proj pts. Forecast made "
-            f"{made:%b %d %H:%M}, model fitted {fitted:%b %d}. Blank for goalies.")
+    text = (f"SNIPE pts (beta) = the per-game model from the SNIPE research notebook, shown next to the "
+            f"current projection for comparison; the plan still uses Proj pts. Like Proj pts, it uses form "
+            f"through the latest completed games (updated {made:%b %d %H:%M}). Model fitted {fitted:%b %d}. "
+            f"Blank for goalies.")
+    if pd.Timestamp.now() - fitted > pd.Timedelta(days=REFIT_DAYS):
+        text += " The model is over a week old: run `python -m scripts.update_snipe` to refit it."
+    return text
 
 
 def _daily_start_sit(roster: list[RosterPlayer], nightly: pd.DataFrame, snap: WeeklySnapshot,

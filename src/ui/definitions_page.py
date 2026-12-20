@@ -146,8 +146,9 @@ def _projections() -> None:
            "(rank correlation 0.20 vs 0.15) and won about 54% of close start/sit calls. Skaters only.",
            r"\text{SNIPE pts} = a + b\sum_{\text{stats}} \text{points per stat} \times \widehat{\text{count}}"
            r" + c\,\text{rating}",
-           note="Refreshed by `python -m scripts.update_snipe` (refits weekly). Forecasts for later nights use "
-                "today's form, like Proj pts. Skaters who haven't played in their team's last 5 games get no "
+           note="The app redoes the forecast whenever new games come in, so like Proj pts it always uses form "
+                "through the latest completed games, and later nights use today's form. The model itself is refit "
+                "weekly by `python -m scripts.update_snipe`. Skaters who haven't played in their team's last 5 games get no "
                 "SNIPE number.")
 
     metric("Proj week pts", "NHL Trends Snapshot",
