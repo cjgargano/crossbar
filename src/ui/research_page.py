@@ -20,6 +20,7 @@ category and tag, and sorts by date, title or category.
 
 from __future__ import annotations
 
+import json
 import unicodedata
 from dataclasses import dataclass
 from datetime import date
@@ -128,35 +129,61 @@ def _dates(r: Research) -> str:
     return text
 
 
+_OPEN_BUTTON = """<!DOCTYPE html><html><head><style>
+html,body{margin:0;background:transparent;overflow:hidden}
+button{box-sizing:border-box;width:100%;height:40px;border-radius:8px;border:1px solid rgba(250,250,250,.2);
+background:#121519;color:#e6e9ee;font:400 15px "Source Sans Pro",system-ui,sans-serif;cursor:pointer;white-space:nowrap}
+button:hover{border-color:#338ced;color:#338ced}button:active{background:#338ced;color:#fff}
+</style></head><body><button id="b" title="Open this report in a new browser tab">&#8599;&nbsp; Open in new tab</button>
+<script id="d" type="application/json">__REPORT__</script>
+<script>
+document.getElementById("b").onclick = () => {
+  const html = JSON.parse(document.getElementById("d").textContent);
+  const url = URL.createObjectURL(new Blob([html], {type: "text/html"}));
+  window.open(url, "_blank");
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+};
+</script></body></html>"""
+
+
+def _open_in_new_tab(r: Research) -> None:
+    """A button that opens the report in its own browser tab.
+
+    Streamlit can't serve a local HTML page directly, so the button carries the report
+    and opens it as an in-browser copy. Our own report files only.
+    """
+    report = json.dumps(r.file.read_text(encoding="utf-8")).replace("</", "<\\/")
+    st.iframe(_OPEN_BUTTON.replace("__REPORT__", report), height=42)
+
+
 def _card(r: Research) -> None:
     exists = r.file.is_file()
     with st.container(border=True):
-        left, right = st.columns([5, 1], vertical_alignment="center")
-        with left:
-            st.markdown(f"#### {r.title}")
-            st.write(r.description)
-            st.caption(f"**{r.category}** · {_dates(r)}")
-            st.pills("Tags", list(r.tags), key=f"tags_{r.path}", label_visibility="collapsed", disabled=True)
-        with right:
-            reading = st.toggle("Read here", key=f"read_{r.path}", disabled=not exists)
-            if exists:
-                st.download_button("Download", r.file.read_bytes(), file_name=f"{r.file.parent.name}.html",
+        st.markdown(f"#### {r.title}")
+        st.write(r.description)
+        st.caption(f"**{r.category}** · {_dates(r)}")
+        st.pills("Tags", list(r.tags), key=f"tags_{r.path}", label_visibility="collapsed", disabled=True)
+        read_col, open_col, dl_col, share_col, _ = st.columns([1.1, 1.5, 1.2, 1.2, 2], vertical_alignment="center")
+        reading = read_col.toggle("Read here", key=f"read_{r.path}", disabled=not exists)
+        if exists:
+            with open_col:
+                _open_in_new_tab(r)
+            dl_col.download_button("Download", r.file.read_bytes(), file_name=f"{r.file.parent.name}.html",
                                    mime="text/html", icon=":material/download:", key=f"dl_{r.path}",
                                    width="stretch")
-            if r.share_url:
-                st.link_button("Share link", r.share_url, icon=":material/open_in_new:", width="stretch",
-                               help="Copy on claude.ai, private until shared from its Share menu.")
+        if r.share_url:
+            share_col.link_button("Share link", r.share_url, icon=":material/link:", width="stretch",
+                                  help="Copy on claude.ai, private until shared from its Share menu.")
         if not exists:
             st.warning(f"Report file not found: `{r.path}`", icon=":material/error:")
         elif reading:
-            st.caption(f"`{r.path}`: open the file in any browser for a full-window view.")
             st.iframe(r.file, height=REPORT_HEIGHT)  # our own report files, from the repo
 
 
 def render() -> None:
     page_header("Research", "Research & reports",
                 "Write-ups of one-off analyses, stored in the repo's research/ folder. "
-                "Read one here, download it, or open the file in a browser.")
+                "Read one here, open it in a new tab, or download it.")
 
     all_tags = sorted({t for r in RESEARCH for t in r.tags})
     used_categories = [c for c in CATEGORIES if any(r.category == c for r in RESEARCH)]
