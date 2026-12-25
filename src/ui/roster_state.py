@@ -19,7 +19,8 @@ import streamlit as st
 
 from src.puck.actuals import WeekToDate, lineup_week_to_date, played_nights, week_to_date
 from src.puck.lineup_optimizer import GameValuer, weekly_plan
-from src.puck.roster import MAX_HEALTHY_GOALIES, RosterPlayer, load_roster, save_roster, validate_roster
+from src.puck.roster import (MAX_HEALTHY_GOALIES, RosterPlayer, apply_overrides, load_overrides, load_roster,
+                             prune_overrides, save_overrides, save_roster, validate_roster)
 from src.puck.snapshot import WeeklySnapshot
 from src.puck.schedule import opponents_on
 from src.ui import yahoo_data
@@ -83,19 +84,28 @@ class PageData:
 
 
 def sync_yahoo_roster(view: yahoo_data.YahooView) -> None:
-    """Replace the saved roster with Yahoo's whenever Yahoo's copy has changed.
+    """Replace the saved roster with Yahoo's (plus your overrides) whenever Yahoo's copy has changed.
 
-    Edits made in the app (what-ifs) stay until Yahoo's roster changes or a new session starts.
+    Status / positions overrides (data/roster_overrides.json) are re-applied on every sync;
+    other edits made in the app (added or removed players) last until Yahoo's roster changes
+    or a new session starts. ``st.session_state.yahoo_baseline`` keeps Yahoo's own values so
+    the roster editor can tell an override from Yahoo's data.
     """
     mine = view.my_roster
     if not mine:
         return
+    st.session_state.yahoo_baseline = {p.player_id: p for p in mine}
     sig = yahoo_data.roster_signature(mine)
     if st.session_state.get("yahoo_roster_sig") == sig:
         return
     st.session_state.yahoo_roster_sig = sig
-    if yahoo_data.roster_signature(roster_players()) != sig:  # roster_players() also sets up the editor
-        store_roster(mine)
+    overrides = load_overrides()
+    pruned = prune_overrides(overrides, mine)
+    if pruned != overrides:
+        save_overrides(pruned)
+    target = apply_overrides(mine, pruned)
+    if yahoo_data.roster_signature(roster_players()) != yahoo_data.roster_signature(target):
+        store_roster(target)  # roster_players() above also sets up the editor
 
 
 def _real_to_date(view: yahoo_data.YahooView, team_id: int, valuer: GameValuer, sched: pd.DataFrame,

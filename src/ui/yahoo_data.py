@@ -65,9 +65,28 @@ def yahoo_configured() -> bool:
     return has_saved_token()
 
 
+def _client_class() -> type[YahooClient]:
+    import importlib
+    return importlib.import_module("src.core.yahoo_client").YahooClient
+
+
 @st.cache_resource
+def _cached_client() -> YahooClient:
+    return _client_class()()
+
+
 def yahoo_client() -> YahooClient:
-    return YahooClient()
+    """The app's shared Yahoo client, rebuilt if the client code changed since it was cached.
+
+    Streamlit keeps the cached object across code reloads, so after an update it could
+    still be an instance of the old class (missing newer methods).
+    """
+    current = _client_class()
+    client = _cached_client()
+    if type(client) is not current:
+        _cached_client.clear()
+        client = _cached_client()
+    return client
 
 
 @st.cache_data(ttl=LIVE_TTL, show_spinner=False)
@@ -155,3 +174,60 @@ def pool_teams(players: list[RosterPlayer], pool: pd.DataFrame) -> None:
     team_now = dict(zip(pool["player_id"], pool["team"]))
     for p in players:
         p.team = team_now.get(p.player_id, p.team)
+
+
+@st.cache_data(ttl=24 * 3600, show_spinner=False)
+def _season_end() -> date:
+    end = getattr(yahoo_client().league_metadata(), "end_date", None)
+    return date.fromisoformat(end.decode() if isinstance(end, bytes) else str(end))
+
+
+def fantasy_season_end() -> date | None:
+    """Last day of the Yahoo fantasy season, playoffs included (None if Yahoo can't be read)."""
+    try:
+        return _season_end()
+    except Exception:
+        return None
+
+
+@st.cache_data(ttl=LIVE_TTL, show_spinner=False)
+def _availability(refresh: bool) -> yl.Availability:
+    return yl.fetch_availability(yahoo_client(), refresh=refresh)
+
+
+def availability() -> yl.Availability | None:
+    """Top free agents and the waiver list from Yahoo (None if unavailable)."""
+    try:
+        return _availability(False)
+    except Exception as exc:
+        st.toast(f"Couldn't load Yahoo free agents: {exc}", icon=":material/link_off:")
+        return None
+
+
+@st.cache_data(ttl=LIVE_TTL, show_spinner=False)
+def _adds_used(team_id: int, week_start: date, week_end: date) -> int:
+    from src.puck.add_drop import adds_this_week
+    client = yahoo_client()
+    team_key = f"{client.query.get_league_key()}.t.{team_id}"
+    return adds_this_week(client.transactions(), team_key, week_start, week_end)
+
+
+def adds_used(view: YahooView) -> int | None:
+    """Players you've added this fantasy week (None if Yahoo's transactions can't be read)."""
+    try:
+        return _adds_used(view.league.my_team_id, view.league.week_start, view.league.week_end)
+    except Exception:
+        return None
+
+
+@st.cache_data(ttl=24 * 3600, show_spinner=False)
+def _search(name: str, team: str) -> yl.YahooPlayer | None:
+    return yl.search_player(yahoo_client(), name, team)
+
+
+def yahoo_record(name: str, team: str) -> yl.YahooPlayer | None:
+    """Yahoo's record (positions, injury) for one player outside the availability lists."""
+    try:
+        return _search(name, team)
+    except Exception:
+        return None

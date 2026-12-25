@@ -165,6 +165,62 @@ def fetch_league(client: YahooClient, week_offset: int = 0, refresh: bool = Fals
     return LeagueWeek(_text(meta.name), week, start, end, mine, names, opponent, rosters, points)
 
 
+@dataclass(frozen=True)
+class Availability:
+    """Yahoo's view of unowned players: eligibility, injury status and waivers."""
+
+    free_agents: list[YahooPlayer]          # available players Yahoo ranks, all positions
+    waivers: dict[int, str]                 # yahoo_id -> date he clears waivers (ISO, may be "")
+    waiver_players: list[YahooPlayer]
+
+
+AVAILABLE_PER_POSITION = 100   # Yahoo's top available players at each position
+AVAILABILITY_TTL = 6 * 3600.0  # eligibility and injuries change slowly; waivers are re-read live
+
+
+def fetch_availability(client: YahooClient, per_position: int = AVAILABLE_PER_POSITION,
+                       refresh: bool = False) -> Availability:
+    """Yahoo's top available players at each position (Yahoo positions, injury status) plus
+    everyone on waivers. About 21 small API calls on a cold cache."""
+    def pages(status: str, limit: int, position: str | None = None, ttl: float | None = None) -> list[Any]:
+        out: list[Any] = []
+        while len(out) < limit:
+            page = client.league_players(status, start=len(out), count=25, position=position,
+                                         ttl=ttl, refresh=refresh)
+            out += page
+            if len(page) < 25:
+                break
+        return out
+
+    seen: dict[int, Any] = {}
+    for pos in POSITIONS:
+        for p in pages("A", per_position, pos, AVAILABILITY_TTL):
+            seen.setdefault(int(p.player_id), p)
+    raw_w = pages("W", 500, ttl=15 * 60.0)
+    waivers = {int(p.player_id): _text(getattr(getattr(p, "ownership", None), "waiver_date", "")) for p in raw_w}
+    for pid, p in seen.items():
+        own = getattr(p, "ownership", None)
+        if _text(getattr(own, "ownership_type", "")) == "waivers":
+            waivers.setdefault(pid, _text(getattr(own, "waiver_date", "")))
+    fas = [replace_slot(parse_player(p), "W" if pid in waivers else "FA") for pid, p in seen.items()]
+    return Availability(fas, waivers, [replace_slot(parse_player(p), "W") for p in raw_w])
+
+
+def search_player(client: YahooClient, name: str, team: str) -> YahooPlayer | None:
+    """Look one player up by name on Yahoo (for someone outside the availability lists)."""
+    want = fold_name(name)
+    hits = [parse_player(p) for p in client.search_players(name.split()[-1])]
+    exact = [h for h in hits if fold_name(h.name) == want]
+    same_team = [h for h in exact if h.team == team]
+    pick = same_team or exact
+    return pick[0] if len(pick) == 1 else None
+
+
+def replace_slot(p: YahooPlayer, slot: str) -> YahooPlayer:
+    from dataclasses import replace
+    return replace(p, slot=slot)
+
+
 def daily_rosters(client: YahooClient, team_id: int, days: list[date]) -> dict[date, list[YahooPlayer]]:
     """A team's roster and lineup slots on each of ``days`` (past days are cached for good)."""
     return {d: [parse_player(p) for p in client.team_roster(team_id, d)] for d in days}

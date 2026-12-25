@@ -112,8 +112,9 @@ crossbar/
 │   │   ├── yahoo_league.py #   Yahoo rosters/lineups/opponent, matched to NHL player IDs
 │   │   ├── actuals.py      #   points scored so far this week vs. projection
 │   │   ├── lineup_optimizer.py # nightly optimal lineup and weekly start/sit plan
+│   │   ├── add_drop.py     #   free-agent pickups scored by re-running the lineup plan
 │   │   └── snapshot.py     #   one-call weekly data bundle for the CLI and the app
-│   ├── ui/                 # Streamlit pages (Team Profile, Lineup, NHL Trends Snapshot, Research), theme
+│   ├── ui/                 # Streamlit pages (Team Profile, Lineup, Add / Drop, NHL Trends Snapshot, Research), theme
 │   ├── banner/             # Phase 2: league history
 │   └── snipe/              # Phase 3: predictive models
 │       ├── absences.py     #   absence history (likely injuries) from the game store

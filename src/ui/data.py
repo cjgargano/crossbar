@@ -70,6 +70,12 @@ def load_snapshot(target: date, as_of: date, version: int = SNAPSHOT_VERSION,
     return build_snapshot(nhl_client(), target, as_of=as_of, store=game_store())
 
 
+@st.cache_data(ttl=6 * 3600, show_spinner=False)
+def load_schedule(start: date, end: date) -> pd.DataFrame:
+    """NHL regular-season games between two dates (inclusive)."""
+    return nhl_client().schedule(start, end)
+
+
 @st.cache_data(ttl=3600, show_spinner=False)
 def load_team_lines(teams: tuple[str, ...], as_of: date) -> dict[str, TeamLines]:
     """Recent lines and power-play units for the given teams (see src/puck/linemates.py)."""

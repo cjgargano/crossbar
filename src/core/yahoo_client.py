@@ -213,7 +213,8 @@ class YahooClient:
             if not ResponseCache.is_miss(cached):
                 return cached
 
-        fn: Callable[..., Any] = getattr(self.query, method)
+        # yfpy query methods first; then raw-query helpers defined on this class (``_raw_*``).
+        fn: Callable[..., Any] = getattr(self.query, method, None) or getattr(self, method)
         self._throttle()
         result = fn(*args, **kwargs)
 
@@ -266,6 +267,35 @@ class YahooClient:
     def transactions(self, **kw: Any) -> list[Any]:
         """League transactions (adds, drops, trades)."""
         return self._call("get_league_transactions", ttl=TTL_LIVE, **kw)
+
+    def league_players(self, status: str = "FA", start: int = 0, count: int = 25, sort: str = "AR",
+                       position: str | None = None, ttl: float | None = TTL_LIVE, **kw: Any) -> list[Any]:
+        """One page of league players by availability: ``status`` "A" (available: free agents and
+        waivers), "FA", "W" (on waivers) or "T" (taken), optionally at one ``position``, sorted by
+        Yahoo's ``sort`` ("AR" = actual rank this season). Each player carries ``ownership``
+        (incl. ``waiver_date`` for players on waivers)."""
+        return self._call("_raw_league_players", status, start, count, sort, position or "", ttl=ttl, **kw)
+
+    def search_players(self, name: str, **kw: Any) -> list[Any]:
+        """League players whose name matches ``name`` (Yahoo's player search)."""
+        return self._call("_raw_search_players", name, ttl=TTL_SLOW, **kw)
+
+    def _raw_search_players(self, name: str) -> list[Any]:
+        from urllib.parse import quote
+        return self._players_url(f"search={quote(name)}/ownership")
+
+    def _players_url(self, params: str) -> list[Any]:
+        key = self.query.get_league_key()
+        url = f"https://fantasysports.yahooapis.com/fantasy/v2/league/{key}/players;{params}"
+        result = self.query.query(url, ["league", "players"])
+        items = result.get("player", result) if isinstance(result, dict) else result
+        if not isinstance(items, list):
+            items = [items] if items else []
+        return [i.get("player", i) if isinstance(i, dict) else i for i in items]
+
+    def _raw_league_players(self, status: str, start: int, count: int, sort: str, position: str = "") -> list[Any]:
+        pos = f"position={position};" if position else ""
+        return self._players_url(f"status={status};{pos}sort={sort};start={start};count={count}/ownership")
 
     # ------------------------------------------------------------------ team
 

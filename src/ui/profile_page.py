@@ -14,7 +14,8 @@ import streamlit as st
 
 from src.puck.linemates import LINEMATE_GAMES, MIN_PP_SHARE, Linemate, TeamLines, player_lines, short_name
 from src.puck.player_form import BLEND_WEIGHTS
-from src.puck.roster import (BENCH_SPOTS, IR_SPOTS, NA_SPOTS, POSITIONS, STARTING_SLOTS, STATUSES, RosterPlayer,
+from src.puck.roster import (BENCH_SPOTS, HOLD_LABELS, IR_SPOTS, NA_SPOTS, POSITIONS, STARTING_SLOTS, STATUSES,
+                             RosterPlayer, load_holds, load_overrides, save_holds, save_overrides,
                               default_positions)
 from src.puck.snapshot import WeeklySnapshot
 from src.ui.data import COMPARE_WINDOWS, DEFAULT_WINDOW, load_team_lines
@@ -58,13 +59,40 @@ def _add_players(roster: list[RosterPlayer], pool: pd.DataFrame) -> None:
         st.rerun()
 
 
-def _apply_editor_changes(key: str) -> None:
-    """on_change callback: apply table edits to the roster and save immediately."""
+def _override_note(p: RosterPlayer, base: RosterPlayer | None, overrides: dict[int, dict]) -> str:
+    """What this player's override changes, vs. Yahoo ('' if none)."""
+    o = overrides.get(p.player_id, {})
+    if base is None or not o:
+        return ""
+    parts = []
+    if "status" in o:
+        parts.append(f"Status (Yahoo: {base.status})")
+    if "positions" in o:
+        parts.append(f"Positions (Yahoo: {'/'.join(base.positions) or '—'})")
+    return " · ".join(parts)
+
+
+def _apply_editor_changes(key: str, synced: bool) -> None:
+    """on_change callback: apply table edits to the roster and save immediately.
+
+    With Yahoo synced, status and positions changes are also saved as overrides (re-applied
+    after every sync); ticking Use Yahoo clears a player's override.
+    """
     edited_rows = st.session_state[key].get("edited_rows", {})
+    holds = load_holds()
+    overrides = load_overrides()
+    baseline: dict[int, RosterPlayer] = st.session_state.get("yahoo_baseline", {}) if synced else {}
+    by_label = {label: code for code, label in HOLD_LABELS.items()}
     players = []
     for i, p in enumerate(st.session_state.roster):
         changes = edited_rows.get(i, edited_rows.get(str(i), {}))
         if changes.get("Remove"):
+            continue
+        base = baseline.get(p.player_id)
+        if changes.get("Use Yahoo") and base is not None:
+            overrides.pop(p.player_id, None)
+            p.positions, p.status = list(base.positions), base.status
+            players.append(p)
             continue
         if any(pos in changes for pos in POSITIONS):
             chosen = {pos for pos in p.positions}
@@ -74,46 +102,90 @@ def _apply_editor_changes(key: str) -> None:
             p.positions = [pos for pos in POSITIONS if pos in chosen]
         if "Status" in changes and changes["Status"] in STATUSES:
             p.status = changes["Status"]
+        if base is not None:
+            o = {}
+            if p.status != base.status:
+                o["status"] = p.status
+            if list(p.positions) != list(base.positions):
+                o["positions"] = list(p.positions)
+            if o:
+                overrides[p.player_id] = o
+            else:
+                overrides.pop(p.player_id, None)
+        if changes.get("Hold") in by_label:
+            code = by_label[changes["Hold"]]
+            if code:
+                holds[p.player_id] = code
+            else:
+                holds.pop(p.player_id, None)
         players.append(p)
+    save_holds(holds)
+    if synced:
+        save_overrides(overrides)
     store_roster(players)
 
 
 def _edit_roster(roster: list[RosterPlayer], synced: bool = False) -> None:
-    df = pd.DataFrame(
-        [{"Player": p.name, "Team": p.team or "—", **{pos: pos in p.positions for pos in POSITIONS},
-          "Status": p.status, "Remove": False} for p in roster]
-    )
-    pos_help = ("Tick every position Yahoo lists for him. Positions start from the NHL's listing, "
+    holds = load_holds()
+    overrides = load_overrides() if synced else {}
+    baseline: dict[int, RosterPlayer] = st.session_state.get("yahoo_baseline", {}) if synced else {}
+    rows = []
+    for p in roster:
+        row = {"Player": p.name, "Team": p.team or "—", **{pos: pos in p.positions for pos in POSITIONS},
+               "Status": p.status, "Hold": HOLD_LABELS[holds.get(p.player_id, "")]}
+        if synced:
+            row["Override"] = _override_note(p, baseline.get(p.player_id), overrides)
+            row["Use Yahoo"] = False
+        row["Remove"] = False
+        rows.append(row)
+    df = pd.DataFrame(rows)
+    pos_help = ("Tick every position Yahoo lists for him. With Yahoo synced, a change here is kept as an "
+                "override until you tick Use Yahoo." if synced else
+                "Tick every position Yahoo lists for him. Positions start from the NHL's listing, "
                 "which often differs from Yahoo's (e.g. a winger who plays the other side).")
     key = f"roster_editor_{st.session_state.editor_version}"
     st.data_editor(
         df,
         key=key,
         on_change=_apply_editor_changes,
-        args=(key,),
+        args=(key, synced),
         hide_index=True,
         width="stretch",
         height=fit_height(len(df)),
-        disabled=["Player", "Team"],
+        disabled=["Player", "Team", "Override"],
         column_config={
             **{pos: st.column_config.CheckboxColumn(pos, help=pos_help, width="small") for pos in POSITIONS},
             "Status": st.column_config.SelectboxColumn(
                 "Status", options=list(STATUSES), required=True,
                 help="Only Active players are started or counted in projections. DTD: day-to-day, sits "
-                     "and doesn't count toward the roster limit until you set him back to Active. IR: in an IR+ slot. NA: in "
-                     "the NA slot."),
-            "Remove": st.column_config.CheckboxColumn("Remove", help="Tick to remove the player."),
+                     "and doesn't count toward the roster limit until you set him back to Active. IR: in an IR+ "
+                     "slot. NA: in the NA slot." + (" With Yahoo synced, a change here is kept as an override."
+                                                    if synced else "")),
+            "Hold": st.column_config.SelectboxColumn(
+                "Hold", options=list(HOLD_LABELS.values()), required=True,
+                help="Drop protection on the Add / Drop page. Never drop: never suggested as a drop. Prefer to "
+                     "hold: suggested only when no unflagged drop would gain anything. Kept across Yahoo syncs."),
+            "Override": st.column_config.TextColumn(
+                "Override", width="medium",
+                help="What you've changed from Yahoo. Overrides are re-applied after every sync and removed "
+                     "automatically once Yahoo agrees (or the player leaves your roster)."),
+            "Use Yahoo": st.column_config.CheckboxColumn(
+                "Use Yahoo", help="Tick to clear this player's override and go back to Yahoo's status and positions."),
+            "Remove": st.column_config.CheckboxColumn(
+                "Remove", help="Tick to remove the player." + (" With Yahoo synced this is a what-if: he comes back "
+                                                                 "at the next sync." if synced else "")),
         },
     )
     _roster_slots(roster)
     if synced:
-        st.caption("Synced from Yahoo: players, positions and statuses match your Yahoo roster. Edits here are "
-                   "what-ifs: they last until your Yahoo roster changes or you reopen the app.")
+        st.caption("Synced from Yahoo. Status and position changes you make here are kept as **overrides** "
+                   "(re-applied after every sync, listed in the Override column; tick Use Yahoo to clear one). "
+                   "Added or removed players are what-ifs that last until your Yahoo roster changes or you "
+                   "reopen the app. Hold flags are always kept.")
     else:
         st.caption("Tick C / LW / RW / D / G to match each player's Yahoo eligibility; the start/sit plan uses "
                    "every ticked position. Changes save automatically. Your roster is stored on this computer "
                    "only (data/roster.json) and loads the next time you open the app.")
-
 
 
 def _roster_slots(roster: list[RosterPlayer]) -> None:
@@ -306,7 +378,9 @@ def render() -> None:
         week_at_a_glance(data)
 
     synced = data.yahoo is not None
-    title = "Roster & positions (synced from Yahoo)" if synced else "Edit roster & positions"
+    n_over = len(load_overrides()) if synced else 0
+    title = "Roster & positions (synced from Yahoo" + (f", {n_over} override{'s' if n_over != 1 else ''})"
+                                                         if n_over else ")") if synced else "Edit roster & positions"
     with st.expander(f"{title} ({len(roster)} players)", expanded=not roster, icon=":material/edit:"):
         _add_players(roster, pool)
         if roster:

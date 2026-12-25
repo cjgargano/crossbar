@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from src.ui import definitions_page, lineup_page, profile_page, research_page, trends_page
+from src.ui import add_drop_page, definitions_page, lineup_page, profile_page, research_page, trends_page
 from src.ui.data import WEEK_OPTIONS
 from src.ui.theme import apply_theme
 from src.ui.yahoo_data import settings_mismatches, yahoo_configured
@@ -24,6 +24,8 @@ pages = st.navigation(
                     url_path="profile", default=True),
             st.Page(lineup_page.render, title="Lineup", icon=":material/format_list_numbered:",
                     url_path="lineup"),
+            st.Page(add_drop_page.render, title="Add / Drop", icon=":material/swap_horiz:",
+                    url_path="add-drop"),
         ],
         "Trends": [st.Page(trends_page.render, title="NHL Trends Snapshot", icon=":material/trending_up:",
                            url_path="trends")],

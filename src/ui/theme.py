@@ -199,6 +199,19 @@ def color_trend(delta: float | None) -> str:
     return f"color: {TEXT_MUTED};"
 
 
+def color_gain(value: float | None, vmax: float) -> str:
+    """Styler cell function for a point gain: red if negative (why make the move?), and a green
+    background that deepens with the size of a positive gain (relative to ``vmax``)."""
+    if _missing(value):
+        return ""
+    if value < 0:
+        return f"color: {RED}; background-color: rgba(235, 98, 99, 0.14);"
+    if value == 0:
+        return f"color: {TEXT_MUTED};"
+    strength = min(1.0, value / vmax) if vmax > 0 else 1.0
+    return f"background-color: rgba(83, 197, 86, {0.10 + 0.45 * strength:.2f}); color: {TEXT};"
+
+
 def color_flag(value: str) -> str:
     """Styler cell function: warning color for flag text starting with ⚠."""
     return f"color: {WARNING};" if isinstance(value, str) and value.startswith("⚠") else ""
@@ -246,11 +259,13 @@ def format_positions(sty: "pd.io.formats.style.Styler", maps: dict[str, dict[int
 
 
 def styled(df: pd.DataFrame, trend_cols: list[str] = (), flag_cols: list[str] = (),
-           pos_cols: list[str] = ()) -> "pd.io.formats.style.Styler":
+           pos_cols: list[str] = (), gain_cols: list[str] = ()) -> "pd.io.formats.style.Styler":
     """Two-decimal formatting plus trend/flag coloring for st.dataframe.
 
     ``trend_cols`` must hold numbers (deltas); they display as '+1.23 ▲' but sort numerically.
     ``pos_cols`` hold position labels; they display unchanged but sort C, LW, RW, D, G.
+    ``gain_cols`` hold point gains: red when negative, a deepening green scale when positive
+    (scaled to the largest gain across those columns).
     """
     df, maps = with_position_sort(df, list(pos_cols))
     sty = format_positions(df.style.format(precision=2, na_rep="–"), maps)
@@ -260,4 +275,8 @@ def styled(df: pd.DataFrame, trend_cols: list[str] = (), flag_cols: list[str] = 
     for c in flag_cols:
         if c in df.columns:
             sty = sty.map(color_flag, subset=[c])
+    gains = [c for c in gain_cols if c in df.columns]
+    if gains:
+        vmax = float(pd.concat([df[c] for c in gains]).max(skipna=True) or 0)
+        sty = sty.map(lambda v: color_gain(v, vmax), subset=gains)
     return sty

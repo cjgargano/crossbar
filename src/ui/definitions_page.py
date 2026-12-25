@@ -358,7 +358,9 @@ def _start_sit() -> None:
     metric("Roster status (Active · DTD · IR · NA)", "Team Profile → Edit roster",
            "Synced from Yahoo: a player in an IR+ slot is **IR**, in the NA slot **NA**, and one Yahoo lists as "
            "out (O, IR, suspended) while on your bench is **DTD**; Yahoo's day-to-day players stay Active, since "
-           "they usually play. Without Yahoo, set it by hand in the Status column. **Only Active players are started or counted "
+           "they usually play. To overrule Yahoo (e.g. a goalie you know is out), change his Status or positions in "
+           "Team Profile → Roster & positions: the change is kept as an **override**, re-applied after every sync, "
+           "until you tick Use Yahoo or Yahoo agrees. Without Yahoo, set it by hand in the Status column. **Only Active players are started or counted "
            "in projections, and only they count toward the roster limit.** **DTD** (day-to-day) sits and isn't "
            f"counted until you set him back to Active. **IR** puts him in one of the {IR_SPOTS} IR+ slots and **NA** in the {NA_SPOTS} NA slot; none of "
            f"these count toward the {sum(STARTING_SLOTS.values()) + BENCH_SPOTS}-player active roster or the lineup plan.")
@@ -368,11 +370,76 @@ def _start_sit() -> None:
            "next week, all seven nights.")
 
 
+def _add_drop() -> None:
+    from src.puck.add_drop import (D_RANGE, GOALIE_RANGE, INJURED_MISSED_GAMES, MAX_ADDS_SHOWN, MAX_WEEKLY_ADDS,
+                                   MIN_PER_FORWARD_POS, MIN_SEASON_GP, SPREAD_WEIGHT, TOP_DROPS)
+
+    metric("The three modes", "Add / Drop",
+           f"**By position**: pick C, LW, RW, D or G to see your top {TOP_DROPS} drops to make room, then pick one "
+           f"of them to see up to {MAX_ADDS_SHOWN} free agents there with the gain if you swap him for that drop. **Add a "
+           f"player**: pick any free agent (or a player on waivers) to see your top {TOP_DROPS} drops for him. "
+           f"**Make room**: pick a player coming back from IR+ / NA (or nobody) to see your top {TOP_DROPS} drops; "
+           "the returning player counts as Active in the lineup plan.")
+
+    metric("Gain (pts) and Pts lost", "Add / Drop",
+           "How many projected lineup points a move adds over the chosen horizon. CROSSBAR re-runs the start/sit "
+           "optimizer for every night either player has a game, with the free agent in and the drop out, and "
+           "compares the totals with your current roster. So a pickup only counts for the **starts he'd actually "
+           "get**. Gains are **red** when negative (the move costs points) and shaded **green**, deeper for bigger "
+           "gains. In Make room, Pts lost is what your lineup loses without the player; the smallest loss is the "
+           "deepest green. Horizons: the rest of this fantasy week, next week, both, or **rest of season** (tonight "
+           "through the end of the fantasy season, playoffs included, plus the championship final's second week that "
+           "the commissioner scores offline; every remaining NHL game valued with "
+           "today's projections and the real opponents). Rest-of-season gains are naturally much bigger: compare "
+           "moves within one horizon, not across horizons.",
+           "\\text{Gain} = \\sum_{\\text{nights}} \\text{best lineup}_{\\text{after move}} - "
+           "\\sum_{\\text{nights}} \\text{best lineup}_{\\text{now}}")
+
+    metric("Top drops for a position (Avg gain)", "Add / Drop → By position",
+           "For each player you could drop, the average gain across the 10 best free agents at the chosen "
+           "position. The players whose departure costs least across those pickups are your top drops.")
+
+    metric("Roster balance and ranking", "Add / Drop",
+           f"After each move CROSSBAR counts healthy players eligible at each position (a C/LW counts for both) "
+           f"and checks the targets: at least {D_RANGE[0]} D (at most {D_RANGE[1]}), at least {MIN_PER_FORWARD_POS} "
+           f"at each of C, LW and RW, and {GOALIE_RANGE[0]} healthy goalies. A move is **unbalanced** only if it "
+           f"makes a target worse: with 6 D, dropping a defenseman is unbalanced; with 7 it isn't. Forward "
+           f"**evenness** (most-covered minus least-covered of C / LW / RW) also counts: each step more uneven costs "
+           f"{SPREAD_WEIGHT:g} point in the ranking and each step more even earns {SPREAD_WEIGHT:g} (the gains shown "
+           "aren't changed). Drops are ranked: balanced moves first; then unflagged players whose drop gains "
+           "points, Prefer to hold players whose drop gains points, and the rest (unflagged first). Never drop "
+           "players aren't listed.")
+
+    metric("Line, linemates, 5v5 min/G, PP", "Add / Drop, Team Profile → Linemates",
+           "From the NHL's shift charts for each team's recent games: the even-strength line or defense pair he's "
+           "played on most, his most frequent 5-on-5 linemates, 5-on-5 minutes per game, and his power-play unit "
+           "with his share of the team's power-play time. Projections are based on points, so a player who just "
+           "moved up the lineup can look worse on paper than his role suggests.")
+
+    metric("Long-term and Type (long-term vs. stream)", "Add / Drop",
+           "Long-term = expected points per team game against an average opponent: Proj FP/G for skaters, start "
+           "share × Proj FP/G for goalies. **⬆ Long-term** move: the add is at least as good per game as the drop, "
+           "a keeper. **↻ Stream**: he helps for the games in this horizon (more games, lighter nights), but the "
+           "drop is better per game, so you'd likely want him back later.")
+
+    metric("Who's considered", "Add / Drop",
+           f"Free agents on a current NHL roster that no team in your league owns, with their **Yahoo positions** "
+           f"(Yahoo's top 100 available players at each position, refreshed every few hours; anyone else is "
+           f"looked up by name). The By position lists leave out "
+           f"anyone Yahoo lists as out or on IR, skaters who sat out every team game in the last 7 days (at least "
+           f"{INJURED_MISSED_GAMES}), and skaters with fewer than {MIN_SEASON_GP} games (adjustable); Add a player "
+           f"lets you pick anyone. Drops come only from your active roster (dropping an IR+ or NA player frees no "
+           f"spot), and moves that would leave more than {MAX_HEALTHY_GOALIES} healthy goalies aren't allowed. "
+           f"Players on waivers are flagged with the date they clear. The league allows **{MAX_WEEKLY_ADDS} adds "
+           "per fantasy week**; adds left are counted from this week's Yahoo transactions.")
+
+
 def render() -> None:
     page_header("Reference", "Metric Definitions",
                 "How every number CROSSBAR calculates is derived. Raw stats, schedules and scores come from the "
                 "NHL's public APIs; everything below is calculated from them.")
-    tabs = st.tabs(["Fantasy points", "Projections", "Matchups", "Schedule & roles", "Start / sit"])
-    for tab, section in zip(tabs, (_fantasy_points, _projections, _matchups, _schedule_roles, _start_sit)):
+    tabs = st.tabs(["Fantasy points", "Projections", "Matchups", "Schedule & roles", "Start / sit", "Add / drop"])
+    for tab, section in zip(tabs, (_fantasy_points, _projections, _matchups, _schedule_roles, _start_sit,
+                                   _add_drop)):
         with tab:
             section()

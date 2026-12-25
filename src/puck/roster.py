@@ -13,6 +13,14 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 ROSTER_FILE = PROJECT_ROOT / "data" / "roster.json"
+HOLD_FILE = PROJECT_ROOT / "data" / "hold_flags.json"
+OVERRIDE_FILE = PROJECT_ROOT / "data" / "roster_overrides.json"
+
+# Drop protection for the Add / Drop page, set on Team Profile. Kept apart from the roster
+# so the Yahoo sync never overwrites it.
+#   never  - never suggested as a drop
+#   prefer - suggested only when no unflagged drop would gain anything
+HOLD_LABELS = {"": "—", "prefer": "Prefer to hold", "never": "Never drop"}
 
 # League roster settings.
 STARTING_SLOTS: dict[str, int] = {"C": 2, "LW": 2, "RW": 2, "D": 4, "G": 2}
@@ -83,6 +91,66 @@ def load_roster(path: Path = ROSTER_FILE) -> list[RosterPlayer]:
         if p.status not in STATUSES:
             p.status = "Active"
     return players
+
+
+def load_holds(path: Path = HOLD_FILE) -> dict[int, str]:
+    """Hold flags by NHL player ID ('prefer' or 'never'); unflagged players are absent."""
+    if not path.is_file():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return {int(k): v for k, v in data.items() if v in HOLD_LABELS and v}
+
+
+def save_holds(holds: dict[int, str], path: Path = HOLD_FILE) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    clean = {str(k): v for k, v in sorted(holds.items()) if v in HOLD_LABELS and v}
+    path.write_text(json.dumps(clean, indent=2), encoding="utf-8")
+
+
+# ---------------------------------------------------------------------- overrides of Yahoo data
+# With Yahoo connected, a status or positions change made in the app is kept as an override
+# ({player_id: {"status": ..., "positions": [...]}}) and re-applied after every Yahoo sync.
+
+OVERRIDE_FIELDS = ("status", "positions")
+
+
+def load_overrides(path: Path = OVERRIDE_FILE) -> dict[int, dict]:
+    """Overrides of Yahoo's status / positions by NHL player ID."""
+    if not path.is_file():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return {int(k): {f: v[f] for f in OVERRIDE_FIELDS if f in v} for k, v in data.items() if v}
+
+
+def save_overrides(overrides: dict[int, dict], path: Path = OVERRIDE_FILE) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    clean = {str(k): v for k, v in sorted(overrides.items()) if v}
+    path.write_text(json.dumps(clean, indent=2), encoding="utf-8")
+
+
+def apply_overrides(players: list[RosterPlayer], overrides: dict[int, dict]) -> list[RosterPlayer]:
+    """Copies of ``players`` with any overridden status / positions applied."""
+    out = []
+    for p in players:
+        o = overrides.get(p.player_id, {})
+        out.append(RosterPlayer(p.player_id, p.name, p.team, list(o.get("positions", p.positions)),
+                                o.get("status", p.status)))
+    return out
+
+
+def prune_overrides(overrides: dict[int, dict], yahoo: list[RosterPlayer]) -> dict[int, dict]:
+    """Drop overrides for players no longer on the roster and fields Yahoo now agrees with."""
+    by_id = {p.player_id: p for p in yahoo}
+    pruned = {}
+    for pid, o in overrides.items():
+        p = by_id.get(pid)
+        if p is None:
+            continue
+        kept = {f: v for f, v in o.items()
+                if (f == "status" and v != p.status) or (f == "positions" and list(v) != list(p.positions))}
+        if kept:
+            pruned[pid] = kept
+    return pruned
 
 
 def save_roster(players: list[RosterPlayer], path: Path = ROSTER_FILE) -> None:
