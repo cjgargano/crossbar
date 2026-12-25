@@ -1,8 +1,8 @@
 """Lineup page: what to do this week.
 
 Your projected week against your opponent, tonight's start/sit and the full weekly
-plan. Add/drop recommendations will join this page once Yahoo is connected (they need
-the free-agent pool).
+plan. Add/drop recommendations will join this page next (Yahoo now provides the
+free-agent pool).
 """
 
 from __future__ import annotations

@@ -78,7 +78,7 @@ def _apply_editor_changes(key: str) -> None:
     store_roster(players)
 
 
-def _edit_roster(roster: list[RosterPlayer]) -> None:
+def _edit_roster(roster: list[RosterPlayer], synced: bool = False) -> None:
     df = pd.DataFrame(
         [{"Player": p.name, "Team": p.team or "—", **{pos: pos in p.positions for pos in POSITIONS},
           "Status": p.status, "Remove": False} for p in roster]
@@ -106,9 +106,13 @@ def _edit_roster(roster: list[RosterPlayer]) -> None:
         },
     )
     _roster_slots(roster)
-    st.caption("Tick C / LW / RW / D / G to match each player's Yahoo eligibility; the start/sit plan uses "
-               "every ticked position. Changes save automatically. Your roster is stored on this computer only "
-               "(data/roster.json) and loads the next time you open the app.")
+    if synced:
+        st.caption("Synced from Yahoo: players, positions and statuses match your Yahoo roster. Edits here are "
+                   "what-ifs: they last until your Yahoo roster changes or you reopen the app.")
+    else:
+        st.caption("Tick C / LW / RW / D / G to match each player's Yahoo eligibility; the start/sit plan uses "
+                   "every ticked position. Changes save automatically. Your roster is stored on this computer "
+                   "only (data/roster.json) and loads the next time you open the app.")
 
 
 
@@ -301,11 +305,12 @@ def render() -> None:
     if roster:
         week_at_a_glance(data)
 
-    with st.expander(f"Edit roster & positions ({len(roster)} players)", expanded=not roster,
-                     icon=":material/edit:"):
+    synced = data.yahoo is not None
+    title = "Roster & positions (synced from Yahoo)" if synced else "Edit roster & positions"
+    with st.expander(f"{title} ({len(roster)} players)", expanded=not roster, icon=":material/edit:"):
         _add_players(roster, pool)
         if roster:
-            _edit_roster(roster)
+            _edit_roster(roster, synced)
 
     if not roster:
         st.info("Add your players above to see their projections, linemates and a start/sit plan. "

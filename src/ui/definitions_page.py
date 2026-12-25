@@ -168,17 +168,19 @@ def _projections() -> None:
 
     metric("Actual Points Scored", "Week at a glance (Team Profile, Lineup)",
            "Fantasy points your team has scored on the nights of this fantasy week already played (today's games "
-           "count as still to play). Until Yahoo is connected, CROSSBAR doesn't know the lineup you set, so it "
-           "assumes you followed its recommendation: it re-runs the start/sit optimizer for each played night and "
-           "adds up what those starters actually scored, from the NHL's per-game stats under your league scoring. "
-           "A recommended starter who didn't play (e.g. a goalie who wasn't in net) scores 0.",
-           note="The re-run uses today's form and roster statuses, not what was known on the night, so it can "
-                "differ slightly from the lineup shown that day.")
+           "count as still to play). With Yahoo connected this is **Yahoo's official score**, from the lineups you "
+           "actually set (the same for your opponent). Without Yahoo, CROSSBAR doesn't know the lineup you set, so "
+           "it assumes you followed its recommendation: it re-runs the start/sit optimizer for each played night "
+           "and adds up what those starters actually scored, from the NHL's per-game stats under your league "
+           "scoring. A recommended starter who didn't play (e.g. a goalie who wasn't in net) scores 0.",
+           note="Without Yahoo, the re-run uses today's form and roster statuses, not what was known on the night, "
+                "so it can differ slightly from the lineup shown that day.")
 
     metric("Projected Total Points and the vs-projection indicator", "Week at a glance (Team Profile, Lineup)",
            "Actual points already scored plus the projected points (Proj pts (started), summed across your "
            "roster) for the nights left. Once games have been played, the small colored number shows actual "
-           "minus projected for the nights played: **green ▲** = ahead of projection, **red ▼** = behind, "
+           "minus projected for the nights played (with Yahoo: the Proj pts of the players you actually started "
+           "those nights): **green ▲** = ahead of projection, **red ▼** = behind, "
            f"**yellow** = close (within {_pct(CLOSE_SHARE)} of the points projected for those nights, and never "
            f"less than {CLOSE_MIN_POINTS:g} points).",
            r"\text{Projected Total} = \text{Actual so far} + \sum_{\text{nights left}} \text{Proj pts (started)}"
@@ -337,6 +339,12 @@ def _start_sit() -> None:
            "Games = nights his team plays (planned nights only). Starts = nights the plan puts him in a slot. The "
            "tile adds these up across your roster: a big gap means players are stuck on the bench on busy nights.")
 
+    metric("Opponent row", "Week at a glance (Team Profile, Lineup)",
+           "Needs Yahoo. Your opponent's official points so far, plus CROSSBAR's projection for their roster on "
+           "the nights left, assuming they start their best lineup each night (the same plan CROSSBAR makes for "
+           "you). The small numbers under your boxes compare you with them: green = better, red = worse (for "
+           "bench points, fewer is better).")
+
     metric("Points left on bench", "Team Profile, Lineup (Week at a glance)",
            "Projected points from players who have a game but sit (BN) because better options fill their slots. "
            "High values point to a crowded position. Against your opponent, fewer is better (green).",
@@ -348,7 +356,9 @@ def _start_sit() -> None:
            f"{NA_SPOTS} NA spots, and warn when a position has fewer eligible Active players than slots.")
 
     metric("Roster status (Active · DTD · IR · NA)", "Team Profile → Edit roster",
-           "Set by hand in the Status column until Yahoo provides it. **Only Active players are started or counted "
+           "Synced from Yahoo: a player in an IR+ slot is **IR**, in the NA slot **NA**, and one Yahoo lists as "
+           "out (O, IR, suspended) while on your bench is **DTD**; Yahoo's day-to-day players stay Active, since "
+           "they usually play. Without Yahoo, set it by hand in the Status column. **Only Active players are started or counted "
            "in projections, and only they count toward the roster limit.** **DTD** (day-to-day) sits and isn't "
            f"counted until you set him back to Active. **IR** puts him in one of the {IR_SPOTS} IR+ slots and **NA** in the {NA_SPOTS} NA slot; none of "
            f"these count toward the {sum(STARTING_SLOTS.values()) + BENCH_SPOTS}-player active roster or the lineup plan.")

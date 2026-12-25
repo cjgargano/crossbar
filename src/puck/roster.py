@@ -1,8 +1,8 @@
 """My fantasy roster: league roster rules, local persistence and validation.
 
-Until Yahoo access is approved the roster is entered by hand in the app and saved to
-``data/roster.json`` (git-ignored). The shape mirrors what Yahoo will provide (player,
-eligible positions, roster status) so the Yahoo roster can replace it later.
+The roster is saved to ``data/roster.json`` (git-ignored). With Yahoo connected it is
+synced from Yahoo (see src/puck/yahoo_league.py); without Yahoo it is entered by hand
+in the app.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ MAX_HEALTHY_GOALIES = 3  # league house rule
 
 POSITIONS = ("C", "LW", "RW", "D", "G")
 
-# Roster statuses (set by hand until Yahoo provides them). Only Active players are
+# Roster statuses (from Yahoo, or set by hand without it). Only Active players are
 # started, counted in projections, or counted toward the starters + bench limit.
 #   Active - healthy, available to start (counts toward starters + bench)
 #   DTD    - day-to-day: not started and doesn't count toward the limit until set back to Active

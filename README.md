@@ -4,7 +4,7 @@
 
 CROSSBAR is a personal, non-commercial Python tool for managing my own team in a Yahoo Fantasy Hockey league. It runs locally on my own computer. It is not a hosted service and is not distributed to other users.
 
-> **Status:** early development. The Yahoo connection and caching are in place. Access to the Yahoo Fantasy Sports API is pending Yahoo's approval.
+> **Status:** early development. The Yahoo connection is live: the app syncs my roster, my real daily lineups and official score, this week's opponent and league ownership (read-only, cached for 15 minutes).
 
 ## Launch the app
 
@@ -109,6 +109,8 @@ crossbar/
 │   │   ├── matchups.py     #   opponent goals/shots allowed indexes
 │   │   ├── linemates.py    #   lines, D pairs and PP units from NHL shift charts
 │   │   ├── roster.py       #   my roster, league roster rules, validation
+│   │   ├── yahoo_league.py #   Yahoo rosters/lineups/opponent, matched to NHL player IDs
+│   │   ├── actuals.py      #   points scored so far this week vs. projection
 │   │   ├── lineup_optimizer.py # nightly optimal lineup and weekly start/sit plan
 │   │   └── snapshot.py     #   one-call weekly data bundle for the CLI and the app
 │   ├── ui/                 # Streamlit pages (Team Profile, Lineup, NHL Trends Snapshot, Research), theme
@@ -130,8 +132,8 @@ Requires Python 3.11+ and a Yahoo Developer app with Fantasy Sports API access.
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-Copy-Item .env.example .env   # then add your Yahoo Client ID and Client Secret
-python -m scripts.yahoo_auth  # sign in to Yahoo and list your leagues
+Copy-Item .env.example .env   # then add your Yahoo Client ID, Client Secret and YAHOO_LEAGUE_ID
+python -m scripts.yahoo_auth  # sign in to Yahoo and list your leagues (--reauth to sign in again)
 streamlit run app.py          # open the dashboard in your browser
 ```
 

@@ -270,11 +270,17 @@ class YahooClient:
     # ------------------------------------------------------------------ team
 
     def team_roster(self, team_id: int | str, date: str | Date | None = None, **kw: Any) -> list[Any]:
-        """Roster with player info for a team on a given date (defaults to today)."""
+        """Roster with player info for a team on a given date (defaults to today).
+
+        A past date's lineup is locked, so it is cached for good; today's and future
+        rosters can still change and use the short live lifetime.
+        """
         chosen = (date or Date.today())
-        chosen_str = chosen.isoformat() if isinstance(chosen, Date) else chosen
-        return self._call("get_team_roster_player_info_by_date", team_id, chosen_str,
-                          ttl=TTL_LIVE, **kw)
+        if isinstance(chosen, str):
+            chosen = Date.fromisoformat(chosen)
+        ttl = TTL_STATIC if chosen < Date.today() else TTL_LIVE
+        return self._call("get_team_roster_player_info_by_date", team_id, chosen.isoformat(),
+                          ttl=ttl, **kw)
 
     def team_stats_by_week(self, team_id: int | str, week: int, **kw: Any) -> Any:
         """A team's category stats for a given week."""

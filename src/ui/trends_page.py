@@ -8,6 +8,7 @@ import streamlit as st
 from src.puck.player_form import MIN_GP
 from src.ui.data import COMPARE_WINDOWS as WINDOWS, DEFAULT_WINDOW, current_snapshot
 from src.ui.theme import OWNER_LEGEND, owner_icon, page_header, styled, tier_label
+from src.ui.yahoo_data import ownership_map
 
 
 # view -> (sort column template, ascending, description). "{w}" is replaced by the window label.
@@ -27,14 +28,29 @@ def _my_ids() -> set[int]:
     return {p.player_id for p in st.session_state.get("roster", [])}
 
 
-def _controls() -> tuple[str, int, int]:
-    """Page-wide controls: comparison window and row limit."""
-    c1, c2 = st.columns([3, 2], vertical_alignment="bottom")
+def _free_agent_filter(ids: pd.Index, owners: dict[int, str] | None, free_only: bool) -> pd.Index:
+    """Players to keep: everyone, or only those no team in the league owns."""
+    if not free_only or owners is None:
+        return ids
+    return ids[~ids.isin(list(owners))]
+
+
+def _own_caption(owners: dict[int, str] | None) -> str:
+    if owners is None:
+        return f"Own: {OWNER_LEGEND}. Only your team is known until Yahoo is connected."
+    return f"Own: {OWNER_LEGEND}. Ownership from Yahoo, refreshed every 15 minutes."
+
+
+def _controls(owners: dict[int, str] | None) -> tuple[str, int, int, bool]:
+    """Page-wide controls: comparison window, row limit and the free-agent filter."""
+    c1, c2, c3 = st.columns([5, 3, 2], vertical_alignment="bottom")
     choice = c1.segmented_control("Compare season against", list(WINDOWS), default=DEFAULT_WINDOW,
                                   key="trend_window") or DEFAULT_WINDOW
     limit = c2.slider("Players to show", 10, 200, 50, step=10, key="trend_limit")
+    free_only = c3.toggle("Free agents only", key="trend_free_only", disabled=owners is None,
+                          help="Hide players any team in your league owns (needs Yahoo).")
     n = WINDOWS[choice]
-    return f"L{n}", n, limit
+    return f"L{n}", n, limit, free_only
 
 
 def _schedule_tab(snap) -> None:
@@ -54,8 +70,9 @@ def _schedule_tab(snap) -> None:
     st.dataframe(styled(outlook), hide_index=True, width="stretch", height=560)
 
 
-def _skaters_tab(snap, w: str, n: int, limit: int) -> None:
+def _skaters_tab(snap, w: str, n: int, limit: int, owners: dict[int, str] | None, free_only: bool) -> None:
     form = snap.skaters.copy()
+    form = form.loc[_free_agent_filter(form.index, owners, free_only)]
     mine = _my_ids()
 
     c1, c2, c3 = st.columns([3, 2, 2])
@@ -75,7 +92,7 @@ def _skaters_tab(snap, w: str, n: int, limit: int) -> None:
 
     label = f"L{n}"
     table = pd.DataFrame({
-        "Own": [owner_icon(i, mine) for i in form.index],
+        "Own": [owner_icon(i, mine, owners) for i in form.index],
         "#": range(1, len(form) + 1),
         "Player": form["name"],
         "Team": form["team"].fillna("—"),
@@ -98,16 +115,17 @@ def _skaters_tab(snap, w: str, n: int, limit: int) -> None:
                f"Missed {label} = team games he sat out in the window (check injury news). "
                f"Projections always use the blended FP/G, whatever window is selected.")
     st.dataframe(styled(table, trend_cols=["Trend"]), hide_index=True, width="stretch", height=640)
-    st.caption(f"Own: {OWNER_LEGEND}. Only your team is known until Yahoo is connected.")
+    st.caption(_own_caption(owners))
 
 
-def _goalies_tab(snap, w: str, n: int, limit: int) -> None:
+def _goalies_tab(snap, w: str, n: int, limit: int, owners: dict[int, str] | None, free_only: bool) -> None:
     g = snap.goalies
+    g = g.loc[_free_agent_filter(g.index, owners, free_only)]
     g = g[g["season_GS"] >= 3].sort_values("proj_week_fp", ascending=False).head(limit)
     mine = _my_ids()
     label = f"L{n}"
     table = pd.DataFrame({
-        "Own": [owner_icon(i, mine) for i in g.index],
+        "Own": [owner_icon(i, mine, owners) for i in g.index],
         "#": range(1, len(g) + 1),
         "Goalie": g["name"],
         "Team": g["team"].fillna("—"),
@@ -129,7 +147,7 @@ def _goalies_tab(snap, w: str, n: int, limit: int) -> None:
         styled(table, trend_cols=["Trend"]).format(
             {f"Start share ({label})": "{:.0%}", "SV% (season)": "{:.3f}", f"SV% ({label})": "{:.3f}"}, na_rep="–"),
         hide_index=True, width="stretch", height=640)
-    st.caption(f"Own: {OWNER_LEGEND}. Only your team is known until Yahoo is connected.")
+    st.caption(_own_caption(owners))
 
 
 def render() -> None:
@@ -137,11 +155,15 @@ def render() -> None:
     page_header("SNIPE · Public NHL data", "NHL Trends Snapshot",
                 f"Fantasy week {snap.week_start:%a %b %d} – {snap.week_end:%a %b %d} · "
                 f"stats through {snap.as_of:%b %d}")
-    w, n, limit = _controls()
+    owners, problems = ownership_map()
+    if problems:
+        st.warning("Some Yahoo players couldn't be matched cleanly, so their ownership may be wrong: "
+                   + " · ".join(problems), icon=":material/warning:")
+    w, n, limit, free_only = _controls(owners)
     tab1, tab2, tab3 = st.tabs(["Skaters", "Goalies", "Schedule"])
     with tab1:
-        _skaters_tab(snap, w, n, limit)
+        _skaters_tab(snap, w, n, limit, owners, free_only)
     with tab2:
-        _goalies_tab(snap, w, n, limit)
+        _goalies_tab(snap, w, n, limit, owners, free_only)
     with tab3:
         _schedule_tab(snap)

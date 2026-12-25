@@ -3,6 +3,7 @@
 Run from the project root:
 
     python -m scripts.yahoo_auth
+    python -m scripts.yahoo_auth --reauth   # ignore the saved token and sign in again
 
 1. Opens a browser to Yahoo's consent page (first run only).
 2. Prompts for the verification code Yahoo shows after you click "Agree".
@@ -14,6 +15,7 @@ Run from the project root:
 from __future__ import annotations
 
 import logging
+import os
 import sys
 
 from src.core.yahoo_client import YahooClient, YahooConfigError, YahooSettings
@@ -23,6 +25,13 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     # yfpy is chatty at INFO; keep our own messages readable.
     logging.getLogger("yfpy").setLevel(logging.WARNING)
+
+    if "--reauth" in sys.argv[1:]:
+        # An empty value counts as "set", so load_dotenv won't pull the old token back in;
+        # the client then runs the browser handshake and overwrites the token in .env.
+        os.environ["YAHOO_ACCESS_TOKEN_JSON"] = ""
+        os.environ["YAHOO_REFRESH_TOKEN"] = ""
+        print("Ignoring the saved Yahoo token; starting a fresh sign-in.")
 
     try:
         settings = YahooSettings.from_env(require_league=False)
