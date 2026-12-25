@@ -112,6 +112,10 @@ ROLE_HELP = {
     "Long-term": "Expected points per team game against an average opponent (goalies: start share × projected "
                  "points).",
     "Roster after": "Healthy players eligible at each position after the move (a C/LW counts for both).",
+    "Starts now": "Nights he starts in your best lineup now, out of his games in the horizon. Dropping someone "
+                  "who rarely starts costs little.",
+    "Add starts": "Nights the player you're adding would start after this swap, out of his games in the horizon.",
+    "Starts": "Nights he'd start in your best lineup after the swap, out of his games in the horizon.",
 }
 ROLE_CONFIG = {
     "Line": st.column_config.TextColumn("Line", help=ROLE_HELP["Line"]),
@@ -121,6 +125,9 @@ ROLE_CONFIG = {
     "PP": st.column_config.TextColumn("PP", help=ROLE_HELP["PP"]),
     "Long-term": st.column_config.NumberColumn("Long-term", format="%.2f", help=ROLE_HELP["Long-term"]),
     "Roster after": st.column_config.TextColumn("Roster after", help=ROLE_HELP["Roster after"]),
+    "Starts now": st.column_config.TextColumn("Starts now", help=ROLE_HELP["Starts now"]),
+    "Add starts": st.column_config.TextColumn("Add starts", help=ROLE_HELP["Add starts"]),
+    "Starts": st.column_config.TextColumn("Starts", help=ROLE_HELP["Starts"]),
     "Type": st.column_config.TextColumn(
         "Type", help="Long-term: the add is at least as good per game as the drop, a keeper. Stream: he helps "
                      "for the games in this horizon, but the drop is better long-term; you'd likely want him back."),
@@ -144,13 +151,16 @@ def _drop_notes(issues: list[str], held: bool, spread_change: int = 0) -> str:
 
 
 def _drops_table(df: pd.DataFrame, by_id: dict[int, RosterPlayer], roles: Roles, gain_col: str,
-                 gain_label: str, negate: bool = False) -> pd.DataFrame:
+                 gain_label: str, negate: bool = False, add_games: int | None = None) -> pd.DataFrame:
     rows = []
     for i, r in enumerate(df.itertuples(), start=1):
         p = by_id[r.drop_id]
         gain = getattr(r, gain_col)
         row = {"#": i, "Drop": p.name, "Pos": "/".join(p.positions), "Team": p.team or "—",
                gain_label: -gain if negate else gain}
+        if add_games is not None:
+            row["Add starts"] = f"{r.add_starts}/{add_games}"
+        row["Starts now"] = f"{r.drop_starts}/{r.drop_games}"
         if getattr(r, "kind", ""):
             row["Type"] = KIND_LABEL[r.kind]
         row.update({"Long-term": r.drop_lt, **roles.row(p), "Roster after": r.makeup,
@@ -251,7 +261,7 @@ def _by_position(ctx: dict) -> None:
             break
         p = by_id[r.add_id]
         row = {"Add": p.name, "Pos": "/".join(p.positions), "Team": p.team, "Games": r.games,
-               "Gain": getattr(r, f"gain_{chosen}"), "Type": KIND_LABEL[kind], "Long-term": r.add_lt}
+               "Starts": f"{getattr(r, f'starts_{chosen}')}/{r.games}", "Gain": getattr(r, f"gain_{chosen}"), "Type": KIND_LABEL[kind], "Long-term": r.add_lt}
         if p.is_goalie:
             row["Start share"] = ctx["goalies"]["start_share"].get(r.add_id)
         else:
@@ -323,10 +333,61 @@ def _add_player(ctx: dict) -> None:
             return
     st.markdown(f"**Your top {min(ad.TOP_DROPS, len(options))} drops for {add.name}**")
     gain_help = GAIN_HELP
-    _show_drops(_drops_table(options.head(ad.TOP_DROPS), by_id, ctx["roles"], "gain", "Gain"), "Gain", gain_help)
+    games = _games_in(add, periods)
+    _show_drops(_drops_table(options.head(ad.TOP_DROPS), by_id, ctx["roles"], "gain", "Gain", add_games=games),
+                "Gain", gain_help)
     if len(options) > ad.TOP_DROPS:
         with st.expander(f"All {len(options)} possible drops"):
-            _show_drops(_drops_table(options, by_id, ctx["roles"], "gain", "Gain"), "Gain", gain_help)
+            _show_drops(_drops_table(options, by_id, ctx["roles"], "gain", "Gain", add_games=games), "Gain",
+                        gain_help)
+    if ctx["horizon"] != "Rest of season":
+        _nightly(ctx, add, list(options["drop_id"]), by_id)
+
+
+def _start_cell(value: float, started: bool, opp: str) -> str:
+    if not opp:
+        return "No game"
+    return f"{'Start' if started else 'Sit'} · {opp} · {value:.1f}"
+
+
+def _nightly(ctx: dict, add: RosterPlayer, drop_ids: list[int], by_id: dict[int, RosterPlayer]) -> None:
+    """Night by night for one swap: who starts and sits, and who else moves in or out of the lineup."""
+    if not drop_ids:
+        return
+    st.markdown("**Night by night: start or sit**")
+    drop = st.selectbox("Swap to break down", drop_ids,
+                        format_func=lambda d: f"Add {add.name}, drop {by_id[d].name}", key=f"ad_nightly_{add.player_id}",
+                        help="Your best lineup each night the swap touches, before and after.")
+    nights = ad.night_by_night(ctx["roster"], add, drop, ctx["periods"])
+    if nights.empty:
+        st.info("Neither player has a game in this horizon.", icon=":material/info:")
+        return
+    names = {p.player_id: p.name for p in ctx["roster"]}
+
+    def who(ids: list[int]) -> str:
+        return ", ".join(names.get(i, str(i)) for i in ids) or "—"
+
+    table = pd.DataFrame({
+        "Night": [f"{d:%a %b %d}" for d in nights["date"]],
+        f"{add.name} (after)": [_start_cell(v, s_, o) for v, s_, o in
+                                zip(nights["add_value"], nights["add_start"], nights["add_opp"])],
+        f"{by_id[drop].name} (now)": [_start_cell(v, s_, o) for v, s_, o in
+                                      zip(nights["drop_value"], nights["drop_start"], nights["drop_opp"])],
+        "Loses his start": [who(x) for x in nights["benched"]],
+        "Gains a start": [who(x) if not e else ", ".join(filter(None, [who(x) if x else "",
+                                                                      f"{e} slot{'s' if e > 1 else ''} left empty"]))
+                          for x, e in zip(nights["promoted"], nights["empty_slots"])],
+        "Change": nights["change"],
+    })
+    total = pd.DataFrame([{"Night": "Total", "Change": float(nights["change"].sum())}])
+    table = pd.concat([table, total], ignore_index=True).fillna("")
+    st.dataframe(styled(table, gain_cols=["Change"]).format({"Change": "{:+.2f}"}, subset=["Change"]),
+                 hide_index=True, width="stretch", height=fit_height(len(table)),
+                 column_config={"Change": st.column_config.NumberColumn(
+                     "Change", help="Change in your best lineup's projected points that night.")})
+    st.caption("Start = in your best lineup that night (most projected points, with Yahoo's position slots). "
+               "Values are projected points for that game. For goalies, a start means a G slot; whether he "
+               "starts the NHL game is already priced in through his start share.")
 
 
 def _make_room(ctx: dict) -> None:

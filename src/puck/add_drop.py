@@ -64,6 +64,21 @@ def long_term_value(p: RosterPlayer, valuer: GameValuer) -> float:
     return valuer.base(p)
 
 
+@dataclass
+class NightChange:
+    """One night a swap touches: lineup points and starters before and after."""
+
+    night: tuple[int, date]
+    before: float
+    after: float
+    started_before: frozenset[int]
+    started_after: frozenset[int]
+
+    @property
+    def change(self) -> float:
+        return self.after - self.before
+
+
 class LineupEvaluator:
     """Fast lineup points for a roster with one player swapped.
 
@@ -82,31 +97,55 @@ class LineupEvaluator:
                                        for p in players if p.team in opps}
         self._base: dict[tuple[int, date], float] = {}
 
-    def night_points(self, night: tuple[int, date], starters: set[int]) -> float:
-        """Best lineup total for one night from the given startable players."""
+    def night_lineup(self, night: tuple[int, date], starters: set[int]) -> tuple[float, frozenset[int]]:
+        """Best lineup for one night from the given startable players: (total, who starts)."""
         values = self.nights[night]
         cands = [Candidate(pid, tuple(self.players[pid].positions), v)
                  for pid, v in values.items() if pid in starters]
-        lineup = optimal_lineup(cands)
-        return sum(values[pid] for pid in lineup)
+        lineup = frozenset(optimal_lineup(cands))
+        return sum(values[pid] for pid in lineup), lineup
+
+    def night_points(self, night: tuple[int, date], starters: set[int]) -> float:
+        """Best lineup total for one night from the given startable players."""
+        return self.night_lineup(night, starters)[0]
 
     def games(self, pid: int) -> list[tuple[int, date]]:
         return [n for n, values in self.nights.items() if pid in values]
 
     def set_base(self, startable: set[int]) -> float:
-        self._base = {n: self.night_points(n, startable) for n in self.nights}
+        self._base, self._base_lineup = {}, {}
+        for n in self.nights:
+            self._base[n], self._base_lineup[n] = self.night_lineup(n, startable)
         self._startable = set(startable)
         return sum(self._base.values())
 
-    def change(self, add: int | None, drop: int | None) -> float:
-        """Change in total lineup points from adding ``add`` and dropping ``drop``."""
+    def starts_now(self, pid: int) -> tuple[int, int]:
+        """(nights he's in the current best lineup, his games) over the horizon."""
+        games = self.games(pid)
+        return sum(pid in self._base_lineup[n] for n in games), len(games)
+
+    def swap_nights(self, add: int | None, drop: int | None) -> list[NightChange]:
+        """Every night the swap touches, in date order, with lineups before and after."""
         new = set(self._startable)
         if drop is not None:
             new.discard(drop)
         if add is not None:
             new.add(add)
         touched = set(self.games(add) if add is not None else []) | set(self.games(drop) if drop is not None else [])
-        return sum(self.night_points(n, new) - self._base[n] for n in touched)
+        out = []
+        for n in sorted(touched):
+            pts, lineup = self.night_lineup(n, new)
+            out.append(NightChange(n, self._base[n], pts, self._base_lineup[n], lineup))
+        return out
+
+    def change(self, add: int | None, drop: int | None) -> float:
+        """Change in total lineup points from adding ``add`` and dropping ``drop``."""
+        return sum(c.change for c in self.swap_nights(add, drop))
+
+    def swap_summary(self, add: int | None, drop: int | None) -> tuple[float, int]:
+        """(gain, nights ``add`` would start after the swap)."""
+        nights = self.swap_nights(add, drop)
+        return sum(c.change for c in nights), sum(add in c.started_after for c in nights) if add is not None else 0
 
 
 def likely_injured(row: pd.Series) -> bool:
@@ -301,7 +340,9 @@ def drop_options(roster: list[RosterPlayer], add: RosterPlayer | None, periods: 
     Returns:
         One row per legal drop: drop_id, gain (change in projected lineup points over the
         horizon; negative = points lost), drop_lt (long-term points per team game), kind
-        ('long-term' / 'stream' vs. the add; '' without one), issues (balance problems the
+        ('long-term' / 'stream' vs. the add; '' without one), add_starts (nights the add would
+        start after the swap), drop_starts / drop_games (nights the drop starts in your current
+        best lineup, out of his games), issues (balance problems the
         move causes), makeup (position counts after), spread_change (forward evenness: + =
         more uneven), score (gain adjusted for evenness, used for ranking), held, rank.
     """
@@ -315,20 +356,60 @@ def drop_options(roster: list[RosterPlayer], add: RosterPlayer | None, periods: 
         if d.player_id == activate_id:
             continue  # the player coming back isn't the one to drop
         issues, label, spread = _balance(before, _swap(base, add, d.player_id))
-        gain = ev.change(add.player_id if add else None, d.player_id)  # a non-starter's drop costs nothing
+        # a non-starter's drop costs nothing
+        gain, add_starts = ev.swap_summary(add.player_id if add else None, d.player_id)
         drop_lt = long_term_value(d, valuer0)
+        drop_starts, drop_games = ev.starts_now(d.player_id)
         rows.append({"drop_id": d.player_id, "gain": gain, "drop_lt": drop_lt,
+                     "add_starts": add_starts, "drop_starts": drop_starts, "drop_games": drop_games,
                      "kind": kind(add_lt, drop_lt) if add else "", "issues": issues, "makeup": label,
                      "spread_change": spread, "score": gain - SPREAD_WEIGHT * spread,
                      "held": holds.get(d.player_id) == "prefer"})
-    df = pd.DataFrame(rows, columns=["drop_id", "gain", "drop_lt", "kind", "issues", "makeup", "spread_change",
-                                     "score", "held"])
+    df = pd.DataFrame(rows, columns=["drop_id", "gain", "drop_lt", "add_starts", "drop_starts", "drop_games",
+                                     "kind", "issues", "makeup", "spread_change", "score", "held"])
     if df.empty:
         return df.assign(rank=[])
     df["_k"] = [rank_key(g, i, h) for g, i, h in zip(df["score"], df["issues"], df["held"])]
     df = df.sort_values("_k", ignore_index=True).drop(columns="_k")
     df["rank"] = range(1, len(df) + 1)
     return df
+
+
+def night_by_night(roster: list[RosterPlayer], add: RosterPlayer | None, drop_id: int, periods: list[Period],
+                   activate_id: int | None = None) -> pd.DataFrame:
+    """Each night one swap touches: who starts before and after.
+
+    Returns:
+        One row per night, in order: date, add_opp / drop_opp (opponent, '' if no game),
+        add_value / drop_value (projected points that night, NaN if no game), add_start
+        (would start after the swap), drop_start (starts in the current best lineup),
+        benched (other players who'd lose their start), promoted (others who'd gain one),
+        empty_slots (lineup slots nobody can fill after the swap), change (lineup points).
+    """
+    add_id = add.player_id if add else None
+    ev, _ = _evaluator(roster, [add] if add else [], periods, activate_id)
+    rows = []
+    for c in ev.swap_nights(add_id, drop_id):
+        i, day = c.night
+        values = ev.nights[c.night]
+        opps = opponents_on(periods[i].sched, day)
+
+        def opp(pid: int | None) -> str:
+            team = ev.players[pid].team if pid is not None else None
+            if team not in opps or pid not in values:
+                return ""
+            other, home = opps[team]
+            return f"{'vs' if home else '@'} {other}"
+
+        rows.append({"date": day, "add_opp": opp(add_id), "drop_opp": opp(drop_id),
+                     "add_value": values.get(add_id, float("nan")) if add_id is not None else float("nan"),
+                     "drop_value": values.get(drop_id, float("nan")),
+                     "add_start": add_id in c.started_after, "drop_start": drop_id in c.started_before,
+                     "benched": sorted(c.started_before - c.started_after - {drop_id}),
+                     "promoted": sorted(c.started_after - c.started_before - {add_id}),
+                     "empty_slots": max(0, len(c.started_before) - len(c.started_after)),
+                     "change": c.change})
+    return pd.DataFrame(rows)
 
 
 def position_targets(roster: list[RosterPlayer], free_agents: list[RosterPlayer], position: str,
@@ -342,8 +423,9 @@ def position_targets(roster: list[RosterPlayer], free_agents: list[RosterPlayer]
     first. Each free agent is then scored against each of those drops.
 
     Returns:
-        ``(adds, drops)``. ``n_adds=None`` keeps the whole shortlist. ``adds``: add_id, games, add_lt, best_gain, and gain_<drop_id> for
-        each top drop. ``drops``: the top drops with drop_id, avg_gain, drop_lt, issues,
+        ``(adds, drops)``. ``n_adds=None`` keeps the whole shortlist. ``adds``: add_id, games,
+        add_lt, best_gain, and gain_<drop_id> / starts_<drop_id> (nights he'd start) for each
+        top drop. ``drops``: the top drops with drop_id, avg_gain, drop_lt, issues,
         makeup, held.
     """
     holds = holds or {}
@@ -357,6 +439,7 @@ def position_targets(roster: list[RosterPlayer], free_agents: list[RosterPlayer]
 
     # Gain of every (free agent, legal drop) pair.
     gains: dict[int, dict[int, float]] = {}
+    starts: dict[int, dict[int, int]] = {}
     balance: dict[int, tuple[list[str], str, int]] = {}
     before = makeup(base)
     sample = RosterPlayer(-1, "", None, [position])  # balance depends only on the added position
@@ -364,17 +447,22 @@ def position_targets(roster: list[RosterPlayer], free_agents: list[RosterPlayer]
     for d in drops:
         balance[d.player_id] = _balance(before, _swap(base, sample, d.player_id))
     for fa in fas:
-        gains[fa.player_id] = {d.player_id: ev.change(fa.player_id, d.player_id) for d in drops}
+        summary = {d.player_id: ev.swap_summary(fa.player_id, d.player_id) for d in drops}
+        gains[fa.player_id] = {d: g for d, (g, _) in summary.items()}
+        starts[fa.player_id] = {d: n for d, (_, n) in summary.items()}
 
     best10 = sorted(fas, key=lambda f: max(gains[f.player_id].values(), default=0), reverse=True)[:10]
     drop_rows = []
     for d in drops:
         avg = sum(gains[f.player_id][d.player_id] for f in best10) / len(best10)
         iss, label, spread = balance[d.player_id]
+        drop_starts, drop_games = ev.starts_now(d.player_id)
         drop_rows.append({"drop_id": d.player_id, "avg_gain": avg, "drop_lt": long_term_value(d, valuer0),
+                          "drop_starts": drop_starts, "drop_games": drop_games,
                           "issues": iss, "makeup": label, "spread_change": spread,
                           "score": avg - SPREAD_WEIGHT * spread, "held": holds.get(d.player_id) == "prefer"})
-    drop_df = pd.DataFrame(drop_rows, columns=["drop_id", "avg_gain", "drop_lt", "issues", "makeup",
+    drop_df = pd.DataFrame(drop_rows, columns=["drop_id", "avg_gain", "drop_lt", "drop_starts", "drop_games",
+                                               "issues", "makeup",
                                                "spread_change", "score", "held"])
     if drop_df.empty:
         return pd.DataFrame(), drop_df
@@ -387,6 +475,7 @@ def position_targets(roster: list[RosterPlayer], free_agents: list[RosterPlayer]
         row = {"add_id": fa.player_id, "games": len(ev.games(fa.player_id)), "add_lt": long_term_value(fa, valuer0)}
         for d in top:
             row[f"gain_{d}"] = gains[fa.player_id][d]
+            row[f"starts_{d}"] = starts[fa.player_id][d]
         row["best_gain"] = max(row[f"gain_{d}"] for d in top)
         add_rows.append(row)
     adds = pd.DataFrame(add_rows).sort_values("best_gain", ascending=False, ignore_index=True)

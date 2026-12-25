@@ -416,6 +416,13 @@ def _add_drop() -> None:
            "with his share of the team's power-play time. Projections are based on points, so a player who just "
            "moved up the lineup can look worse on paper than his role suggests.")
 
+    metric("Starts and Night by night", "Add / Drop",
+           "**Starts** = nights a player is in your best lineup (most projected points, using Yahoo's position "
+           "slots), out of his games in the horizon. *Starts now* is the drop's count with your current roster; "
+           "*Add starts* / *Starts* is the pickup's count after the swap. In Add a player, **Night by night** "
+           "breaks one swap down for this week or next: each player's start or sit with the opponent and "
+           "projected points, who else loses or gains a start, slots left empty, and the change in lineup points. "
+           "It's hidden for Rest of season (too many nights to list).")
     metric("Long-term and Type (long-term vs. stream)", "Add / Drop",
            "Long-term = expected points per team game against an average opponent: Proj FP/G for skaters, start "
            "share × Proj FP/G for goalies. **⬆ Long-term** move: the add is at least as good per game as the drop, "
